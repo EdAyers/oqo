@@ -2,8 +2,10 @@
 //!
 //!   just try gesture                       fullscreen instrument (Esc quits)
 //!   just try gesture --secs 20 --windowed  short windowed run
+//!   flags: --haptics (detent ticks), --buffer 64, --vol 0.5, --pressure-scale 120, --no-touch, --no-log, --selftest
 //!   just try gesture replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5]
 //!   just try gesture synth <out.jsonl>     write the deterministic demo session
+//!   just try gesture unlock                re-couple the cursor (panic button)
 //!   just try gesture gestures              show trackpad system-gesture settings (read-only)
 
 use lab_audio::clock;
@@ -52,13 +54,19 @@ impl Args {
 fn main() {
     let mut a = Args(std::env::args().skip(1).collect());
     let cmd = match a.0.first().map(String::as_str) {
-        Some("replay" | "synth" | "gestures" | "play") => a.0.remove(0),
+        Some("replay" | "synth" | "gestures" | "unlock" | "play") => a.0.remove(0),
         _ => "play".to_string(),
     };
     let r = match cmd.as_str() {
         "replay" => cmd_replay(&mut a),
         "synth" => cmd_synth(&mut a),
         "gestures" => cmd_gestures(),
+        "unlock" => {
+            // Panic button: re-couple the cursor if a crashed run left it detached.
+            cursor::set_decoupled(false);
+            println!("cursor re-associated with the trackpad");
+            Ok(())
+        }
         _ => cmd_play(&mut a),
     };
     if let Err(e) = r {
@@ -183,6 +191,9 @@ struct App {
     device_line: String,
     frame_dt: Vec<f64>,
     last_frame: Instant,
+    haptics: bool,
+    last_detent: u64,
+    last_tick: Instant,
     cursor_guard: Option<cursor::CursorGuard>,
 }
 
@@ -339,6 +350,14 @@ impl App {
                 self.device_line.clone(),
             ],
         };
+        if self.haptics && session.detents != self.last_detent {
+            self.last_detent = session.detents;
+            // at most ~25 ticks/s, or it turns into a buzz
+            if self.last_tick.elapsed() > Duration::from_millis(40) {
+                self.last_tick = Instant::now();
+                lab_gesture::edge::haptic::tick();
+            }
+        }
         let t = self.start.elapsed().as_secs_f32();
         let Some(g) = self.gfx.as_mut() else { return };
         let frame = match g.surface.get_current_texture() {
@@ -367,6 +386,7 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     let no_touch = a.flag("--no-touch");
     let no_log = a.flag("--no-log");
     let selftest = a.flag("--selftest");
+    let haptics = a.flag("--haptics");
     if let Some(i) = lab_audio::device::default_output()
         && i.transport.is_some_and(|t| t.is_bluetooth())
     {
@@ -427,6 +447,9 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
         device_line,
         frame_dt: vec![],
         last_frame: Instant::now(),
+        haptics,
+        last_detent: 0,
+        last_tick: Instant::now(),
         cursor_guard: None,
     };
     // Safety net: never leave the cursor decoupled, even on panic.
@@ -465,6 +488,9 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     if !sess.rollover.results.is_empty() {
         rep += "\nrollover report:\n";
         rep += &sess.rollover.report();
+    }
+    if selftest {
+        rep += "\nSELFTEST: keys are synthetic window-handler events and touch frames are synthetic\n(stamped at injection), so these numbers cover the software path only.\n";
     }
     println!("{rep}");
     if !no_log {
@@ -514,7 +540,13 @@ fn spawn_selftest(proxy: EventLoopProxy<UserEvent>, tx: Sender<InputEvent>, secs
             // one synthetic finger sliding on strip 0 at ~125 Hz
             phase_y = (phase_y + 0.004) % 1.0;
             let y = 0.2 + 0.6 * (phase_y * std::f32::consts::TAU).sin().abs();
-            let touches = vec![demo::finger(1, oqo_io::TouchPhase::Touching, 0.1, y, 10.0)];
+            let touches = vec![demo::finger(
+                live::SYNTHETIC_ID,
+                oqo_io::TouchPhase::Touching,
+                0.1,
+                y,
+                10.0,
+            )];
             let _ = tx.send(InputEvent::Touch(oqo_io::TouchFrame {
                 t: clock::now_ns().into_nanos(),
                 touches,

@@ -3,4 +3,5 @@
 //! get `oqo_io` types. Multitouch comes from `lab_input::edge::touch`.
 
 pub mod cursor;
+pub mod haptic;
 pub mod keys;

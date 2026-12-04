@@ -409,8 +409,15 @@ fn pressure(cells: &mut [Cell], s: &Session) {
         cells,
         2,
         5,
-        "Press as hard as you can with one finger, a few times. Read MAX RAW; set --pressure-scale near it.",
+        "Press as hard as you can with one finger, a few times.",
         0.8,
+    );
+    put(
+        cells,
+        2,
+        6,
+        "Read MAX RAW, then restart with --pressure-scale <that number>.",
+        0.5,
     );
     put(
         cells,

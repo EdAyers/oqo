@@ -38,6 +38,8 @@ pub struct Session {
     /// Counters for the HUD.
     pub n_touch_frames: u64,
     pub n_keys: u64,
+    /// Counts each time a param being moved crosses a 1/10 step (haptic detents).
+    pub detents: u64,
     last_sent: Option<[f32; N_PARAMS]>,
 }
 
@@ -53,6 +55,7 @@ impl Session {
             last_t: Nanos(0),
             n_touch_frames: 0,
             n_keys: 0,
+            detents: 0,
             last_sent: None,
         }
     }
@@ -134,7 +137,12 @@ impl Session {
                     .filter(|t| t.phase != TouchPhase::Ended)
                     .copied()
                     .collect();
+                let before = self.mapper.values().map(step);
                 self.mapper.feed(f);
+                let after = self.mapper.values().map(step);
+                self.detents += (0..N_PARAMS)
+                    .filter(|&i| self.mapper.active[i] && before[i] != after[i])
+                    .count() as u64;
                 self.send_params(out);
             }
         }
@@ -153,6 +161,10 @@ impl Session {
             out.push(AudioMsg::Key { key, down: false });
         }
     }
+}
+
+fn step(v: f32) -> i32 {
+    (v * 10.0).round() as i32
 }
 
 /// Number-row key 1..5 → variant index.
@@ -213,6 +225,39 @@ mod tests {
         out.clear();
         s.feed(&key(3, Key::Digit1, true), &mut out);
         assert!(out.iter().all(|m| !matches!(m, AudioMsg::Key { .. })));
+    }
+
+    #[test]
+    fn detents_count_step_crossings_of_moved_params() {
+        use oqo_io::{Touch, TouchFrame};
+        let mut s = Session::new(100.0);
+        let mut out = vec![];
+        let f = |ms: u64, y: f32, phase| {
+            InputEvent::Touch(TouchFrame {
+                t: Nanos(ms * 1_000_000),
+                touches: vec![Touch {
+                    id: 1,
+                    phase,
+                    x: 0.1,
+                    y,
+                    pressure: 5.0,
+                    size: 1.0,
+                    angle: 0.0,
+                    major: 1.0,
+                    minor: 1.0,
+                }],
+            })
+        };
+        s.feed(&f(0, 0.2, oqo_io::TouchPhase::Began), &mut out);
+        assert_eq!(s.detents, 0);
+        // 0.3 pad-heights x gain 1.4 = 0.42 of range: about four tenths crossed
+        for i in 1..=30 {
+            s.feed(
+                &f(i * 8, 0.2 + i as f32 * 0.01, oqo_io::TouchPhase::Touching),
+                &mut out,
+            );
+        }
+        assert!((3..=5).contains(&s.detents), "{}", s.detents);
     }
 
     #[test]

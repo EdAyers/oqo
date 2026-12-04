@@ -24,10 +24,16 @@ pub struct Wire {
     /// When the control thread pushed it.
     pub t_ctrl: u64,
     pub msg: AudioMsg,
+    /// Injected by `--selftest` (touch id >= SYNTHETIC_ID), not a finger.
+    pub synthetic: bool,
 }
+
+/// Touch ids at or above this are synthetic (selftest), never a real finger.
+pub const SYNTHETIC_ID: u32 = 9000;
 
 #[derive(Clone, Copy)]
 pub struct Probe {
+    pub synthetic: bool,
     pub is_key: bool,
     pub t_origin: u64,
     pub t_ctrl: u64,
@@ -86,7 +92,11 @@ pub fn start_audio(buffer: u32, gain: f32) -> Result<(Audio, rtrb::Producer<Wire
                     while let Ok(w) = rx.pop() {
                         // immediate placement: sample 0 of this buffer
                         engine.push(engine.pos, w.msg);
+                        if matches!(w.msg, AudioMsg::Key { down: false, .. }) {
+                            continue; // key-ups are not a latency of interest
+                        }
                         let _ = probe_tx.push(Probe {
+                            synthetic: w.synthetic,
                             is_key: matches!(w.msg, AudioMsg::Key { down: true, .. }),
                             t_origin: w.t_origin,
                             t_ctrl: w.t_ctrl,
@@ -138,6 +148,17 @@ pub struct Shared {
 
 pub type LogFile = LogWriter<BufWriter<std::fs::File>>;
 
+unsafe extern "C" {
+    fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+}
+
+/// Ask the scheduler to treat this thread as latency-critical (UI-interactive QoS):
+/// it keeps the thread on a performance core with short wake-up latency.
+fn set_interactive_qos() {
+    // SAFETY: plain libc call with two integers; QOS_CLASS_USER_INTERACTIVE = 0x21.
+    unsafe { pthread_set_qos_class_self_np(0x21, 0) };
+}
+
 /// The control thread: the only place input events are interpreted live.
 pub fn spawn_control(
     rx: Receiver<InputEvent>,
@@ -146,6 +167,7 @@ pub fn spawn_control(
     mut log: Option<LogFile>,
 ) -> JoinHandle<Option<LogFile>> {
     std::thread::spawn(move || {
+        set_interactive_qos();
         let mut out = Vec::new();
         let mut last_dev: Option<u64> = None;
         let mut last_arr: Option<u64> = None;
@@ -155,6 +177,7 @@ pub fn spawn_control(
                 continue;
             };
             let now = clock::now_ns();
+            let synthetic = matches!(&ev, InputEvent::Touch(f) if f.touches.iter().any(|t| t.id >= SYNTHETIC_ID));
             if let Some(l) = log.as_mut() {
                 let _ = l.write(&ev);
                 if last_flush.elapsed() > Duration::from_millis(500) {
@@ -162,7 +185,7 @@ pub fn spawn_control(
                     last_flush = std::time::Instant::now();
                 }
             }
-            {
+            if !synthetic {
                 let mut st = shared.stats.lock().unwrap();
                 match &ev {
                     InputEvent::Touch(f) if !f.touches.is_empty() => {
@@ -193,6 +216,7 @@ pub fn spawn_control(
                     t_origin: ev.t().0,
                     t_ctrl: now,
                     msg,
+                    synthetic,
                 });
             }
         }
@@ -206,7 +230,10 @@ pub fn spawn_control(
 #[derive(Default)]
 pub struct Latency {
     pub key: Vec<Probe>,
+    /// Param updates caused by real fingers.
     pub params: Vec<Probe>,
+    /// Param updates from `--selftest`'s synthetic finger.
+    pub params_syn: Vec<Probe>,
 }
 
 impl Latency {
@@ -214,6 +241,8 @@ impl Latency {
         while let Ok(p) = c.pop() {
             if p.is_key {
                 self.key.push(p);
+            } else if p.synthetic {
+                self.params_syn.push(p);
             } else {
                 self.params.push(p);
             }
@@ -262,6 +291,7 @@ pub fn report(lat: &Latency, stats: &InputStats, sr: u32, device: &str) -> Strin
         .key
         .iter()
         .chain(&lat.params)
+        .chain(&lat.params_syn)
         .map(|p| p.frames)
         .max()
         .unwrap_or(0);
@@ -274,8 +304,12 @@ pub fn report(lat: &Latency, stats: &InputStats, sr: u32, device: &str) -> Strin
     for (name, ps) in [
         ("KEY-DOWN (window event stamp -> ...)", &lat.key),
         (
-            "TOUCH PARAM UPDATE (device frame stamp -> ...)",
+            "TOUCH PARAM UPDATE, real fingers (device frame stamp -> ...)",
             &lat.params,
+        ),
+        (
+            "TOUCH PARAM UPDATE, synthetic (selftest; stamped at injection)",
+            &lat.params_syn,
         ),
     ] {
         o += &format!("{name}\n");
@@ -300,7 +334,7 @@ pub fn report(lat: &Latency, stats: &InputStats, sr: u32, device: &str) -> Strin
             "adds HAL safety offset",
         );
     }
-    o += "TOUCH INPUT TIMING (control thread)\n";
+    o += "TOUCH INPUT TIMING, real fingers (control thread)\n";
     let mut lag: Vec<f64> = stats.touch_lag_us.iter().map(|v| v / 1e3).collect();
     o += &row(
         "frame arrival - device timestamp",
