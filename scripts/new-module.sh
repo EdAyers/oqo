@@ -1,36 +1,67 @@
 #!/usr/bin/env bash
-# Scaffold a module: copies crates/oqo-mod-template to crates/oqo-mod-<name>,
-# renames it, and registers it in crates/oqo-modules (Cargo.toml + lib.rs) so the
-# app (`just run --module <name>`) and the harness (`just module <name>`,
-# `just check`) pick it up. Voiced instrument for now; see docs/writing-modules.md.
+# Scaffold a module: copies a template crate to crates/oqo-mod-<name>, renames it,
+# and registers it in crates/oqo-modules (Cargo.toml + lib.rs) so the app
+# (`just run --module <name>`, `--shape <name>`/`--play <name>`) and the harness
+# (`just module <name>`, `just check`) pick it up.
+#   new-module.sh <name>                     voiced instrument (crates/oqo-mod-template)
+#   new-module.sh <name> --kind sequencer    sequencer (crates/oqo-mod-template-seq)
+# See docs/writing-modules.md.
 set -euo pipefail
 
-name=${1:?usage: new-module.sh <name>   (lowercase letters/digits, e.g. pluck)}
+usage="usage: new-module.sh <name> [--kind instrument|sequencer]   (name: lowercase letters/digits, e.g. pluck)"
+name=${1:?$usage}
+kind=instrument
+if [[ ${2:-} == --kind ]]; then
+    kind=${3:?$usage}
+elif [[ -n ${2:-} ]]; then
+    echo "$usage" >&2
+    exit 1
+fi
+case $kind in
+instrument | sequencer) ;;
+*)
+    echo "unknown kind '$kind' (instrument or sequencer; effects and modulators come with M5/M6)" >&2
+    exit 1
+    ;;
+esac
 if ! [[ $name =~ ^[a-z][a-z0-9]{1,15}$ ]]; then
     echo "module name must be 2-16 chars: lowercase letters and digits, starting with a letter (got '$name')" >&2
     exit 1
 fi
 root=$(git rev-parse --show-toplevel)
-src="$root/crates/oqo-mod-template"
+if [[ $kind == sequencer ]]; then tpl=template-seq; else tpl=template; fi
+src="$root/crates/oqo-mod-$tpl"
 dst="$root/crates/oqo-mod-$name"
 reg="$root/crates/oqo-modules"
-[[ "$name" != template ]] || { echo "'template' is reserved" >&2; exit 1; }
+[[ "$name" != template && "$name" != tplseq ]] || { echo "'$name' is reserved" >&2; exit 1; }
 [[ ! -e "$dst" ]] || { echo "$dst already exists" >&2; exit 1; }
 grep -q "oqo-mod-$name " "$reg/Cargo.toml" && { echo "$name is already registered" >&2; exit 1; }
 
 upper=$(echo "$name" | tr '[:lower:]' '[:upper:]')
 Camel="$(echo "${name:0:1}" | tr '[:lower:]' '[:upper:]')${name:1}"
 mkdir -p "$dst/src"
-for f in Cargo.toml src/lib.rs src/desc.rs src/voice.rs src/view.rs; do
+if [[ $kind == sequencer ]]; then
+    files="Cargo.toml src/lib.rs src/desc.rs src/seq.rs"
+else
+    files="Cargo.toml src/lib.rs src/desc.rs src/voice.rs src/view.rs"
+fi
+for f in $files; do
     perl -pe "
-        s/oqo-mod-template/oqo-mod-$name/g;
+        s/oqo-mod-$tpl/oqo-mod-$name/g;
         s/\"template\"/\"$name\"/g;
         s/\"TEMPLATE\"/\"$upper\"/g;
+        s/\"tplseq\"/\"$name\"/g;
+        s/\"TPLSEQ\"/\"$upper\"/g;
         s/Template(Voice|View)/$Camel\$1/g;
+        s/Tpl(Seq|View)/$Camel\$1/g;
     " "$src/$f" >"$dst/$f"
 done
 # the template's own header comment describes the template, not the new module
-perl -0pi -e "s{//! The module template:.*?\n\n(mod desc)}{//! $upper: an oqo module. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`voice.rs\` (DSP), \`view.rs\` (stage drawing).\n\n\$1}s" "$dst/src/lib.rs"
+if [[ $kind == sequencer ]]; then
+    perl -0pi -e "s{//! The sequencer template:.*?\n\n(mod desc)}{//! $upper: an oqo sequencer. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`seq.rs\` (the \`Sequencer\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
+else
+    perl -0pi -e "s{//! The module template:.*?\n\n(mod desc)}{//! $upper: an oqo module. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`voice.rs\` (DSP), \`view.rs\` (stage drawing).\n\n\$1}s" "$dst/src/lib.rs"
+fi
 
 # register: keep the marker comments in crates/oqo-modules
 perl -pi -e "print \"oqo-mod-$name = { path = \\\"../oqo-mod-$name\\\" }\n\" if /# new-module:deps/" "$reg/Cargo.toml"
@@ -40,6 +71,15 @@ cat <<MSG
 created crates/oqo-mod-$name and registered it in crates/oqo-modules
 
   just module $name            harness report: numbers, PNGs, a WAV to listen to
+MSG
+if [[ $kind == sequencer ]]; then
+    cat <<MSG
+  just run --shape $name       play it in the shape slot (or --play $name); --shape chord --play $name chains
+  edit: crates/oqo-mod-$name/src/{desc,seq}.rs   (guide: docs/writing-modules.md, section Sequencers)
+MSG
+else
+    cat <<MSG
   just run --module $name      play it
   edit: crates/oqo-mod-$name/src/{desc,voice,view}.rs   (guide: docs/writing-modules.md)
 MSG
+fi

@@ -1504,6 +1504,7 @@ dependencies = [
  "oqo-mod-arp",
  "oqo-mod-chord",
  "oqo-mod-template",
+ "oqo-mod-template-seq",
  "oqo-module",
  "oqo-modules",
  "wgpu",
@@ -1549,6 +1550,13 @@ dependencies = [
 
 [[package]]
 name = "oqo-mod-template"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-template-seq"
 version = "0.0.0"
 dependencies = [
  "oqo-module",

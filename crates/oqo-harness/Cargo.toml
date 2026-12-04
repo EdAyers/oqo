@@ -19,3 +19,4 @@ wgpu = "24"
 oqo-mod-arp = { path = "../oqo-mod-arp" }
 oqo-mod-chord = { path = "../oqo-mod-chord" }
 oqo-mod-template = { path = "../oqo-mod-template" }
+oqo-mod-template-seq = { path = "../oqo-mod-template-seq" }
