@@ -13,8 +13,6 @@ pub struct FmVoice {
     pc: f32,
     pm: f32,
     fb: f32,
-    /// own index envelope: 1 at note start, decays ~0.4 s (chunk-independent)
-    sweep: f32,
 }
 
 impl FmVoice {
@@ -24,7 +22,6 @@ impl FmVoice {
             pc: 0.0,
             pm: 0.0,
             fb: 0.0,
-            sweep: 1.0,
         }
     }
 }
@@ -34,7 +31,6 @@ impl Voice for FmVoice {
         self.pc = 0.0;
         self.pm = 0.0;
         self.fb = 0.0;
-        self.sweep = 1.0;
     }
 
     fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> VoiceStatus {
@@ -43,12 +39,10 @@ impl Voice for FmVoice {
         let index = ctx.params.ramp(p::INDEX);
         let fback = ctx.params.ramp(p::FBACK);
         let snap = ctx.params.ramp(p::SNAP);
-        let decay = (-1.0 / (0.4 * self.sr)).exp();
         let mut eff = 0.0f32;
         for i in 0..n {
             let hz = midi_hz(ctx.pitch.at(i, n));
-            let env = self.sweep;
-            self.sweep *= decay;
+            let env = ctx.env.at(i, n); // host envelope, exact per frame
             let s = snap.at(i, n);
             // index follows the envelope by SNAP: bright attack, mellow tail
             eff = index.at(i, n) * (1.0 - s + s * env);
@@ -68,6 +62,5 @@ impl Voice for FmVoice {
         self.pc = 0.0;
         self.pm = 0.0;
         self.fb = 0.0;
-        self.sweep = 1.0;
     }
 }
