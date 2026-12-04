@@ -2,15 +2,17 @@
 //!
 //!   just run                         windowed instrument (Esc grabs/releases the trackpad, cmd-q quits)
 //!   just run --fullscreen            fullscreen
-//!   flags: --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
+//!   flags: --module <id> (any registered module, default saw; `oqo modules` lists them)
+//!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
 //!   oqo synth <out.jsonl>            write the deterministic demo session (the test fixture)
+//!   oqo modules                      list the registered modules
 //!   oqo unlock                       re-couple the cursor (panic button)
 
 use oqo::live::{self, Control, LiveFront};
 use oqo::replay::{self, Options};
 use oqo::session::Session;
-use oqo::{DEFAULT_MODULE, demo, frames};
+use oqo::{demo, frames};
 use oqo_edge::clock;
 use oqo_edge::cursor;
 use oqo_edge::window::{Window, WindowConfig};
@@ -48,12 +50,18 @@ impl Args {
 fn main() {
     let mut a = Args(std::env::args().skip(1).collect());
     let cmd = match a.0.first().map(String::as_str) {
-        Some("replay" | "synth" | "unlock" | "play") => a.0.remove(0),
+        Some("replay" | "synth" | "unlock" | "play" | "modules") => a.0.remove(0),
         _ => "play".to_string(),
     };
     let r = match cmd.as_str() {
         "replay" => cmd_replay(&mut a),
         "synth" => cmd_synth(&mut a),
+        "modules" => {
+            for e in oqo_modules::REGISTRY {
+                println!("{:<12} {}", e.desc.id, e.desc.name);
+            }
+            Ok(())
+        }
         "unlock" => {
             cursor::set_decoupled(false);
             println!("cursor re-associated with the trackpad");
@@ -74,7 +82,21 @@ fn cmd_synth(a: &mut Args) -> Result<(), String> {
     Ok(())
 }
 
+/// `--module <id>`: any registered module (default: the first-run instrument).
+fn pick_module(a: &mut Args) -> Result<&'static oqo_module::ModuleEntry, String> {
+    match a.opt::<String>("--module") {
+        None => Ok(&oqo::DEFAULT_MODULE),
+        Some(id) => oqo_modules::find(&id).ok_or_else(|| {
+            format!(
+                "no module {id:?}; registered: {}",
+                oqo_modules::ids().join(", ")
+            )
+        }),
+    }
+}
+
 fn cmd_replay(a: &mut Args) -> Result<(), String> {
+    let module = pick_module(a)?;
     let wav: Option<PathBuf> = a.opt("--wav");
     let png_dir: Option<PathBuf> = a.opt("--png-dir");
     let every: f64 = a.opt("--png-every").unwrap_or(0.5);
@@ -89,7 +111,7 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
     let events = oqo::load_log(std::path::Path::new(log)).map_err(|e| e.to_string())?;
     let rp = replay::run(
         &events,
-        &DEFAULT_MODULE,
+        module,
         replay::SAMPLE_RATE,
         &Options {
             chunk: 256,
@@ -133,9 +155,7 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
         println!("wrote {}", p.display());
     }
     if let Some(d) = png_dir {
-        match frames::render_frames(&rp.snaps, &DEFAULT_MODULE, &d, (w, h))
-            .map_err(|e| e.to_string())?
-        {
+        match frames::render_frames(&rp.snaps, module, &d, (w, h)).map_err(|e| e.to_string())? {
             Some(fr) => println!("wrote {} frames to {}", fr.len(), d.display()),
             None => println!("no GPU adapter: no frames written"),
         }
@@ -144,6 +164,7 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
 }
 
 fn cmd_play(a: &mut Args) -> Result<(), String> {
+    let module = pick_module(a)?;
     let fullscreen = a.flag("--fullscreen");
     let secs: Option<f64> = a.opt("--secs");
     let buffer: u32 = a.opt("--buffer").unwrap_or(64);
@@ -158,13 +179,13 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
         eprintln!("warning: Bluetooth output adds ~150ms+ latency; use built-in or wired");
     }
 
-    let (mut audio, ring_tx) = live::start_audio(&DEFAULT_MODULE, buffer, vol)?;
+    let (mut audio, ring_tx) = live::start_audio(module, buffer, vol)?;
     let device_line = format!(
         "{} {}Hz buf {}",
         audio.out.device_name, audio.out.sample_rate, buffer
     );
     let ctl = Arc::new(Control {
-        session: Mutex::new(Session::new(DEFAULT_MODULE.desc)),
+        session: Mutex::new(Session::new(module.desc)),
         stats: Mutex::new(Default::default()),
         stop: Default::default(),
     });
@@ -197,8 +218,8 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     let (mut front, mut replies) = LiveFront::new(
         ctl.clone(),
         &mut audio,
-        (DEFAULT_MODULE.view)(),
-        DEFAULT_MODULE.desc.params.len(),
+        (module.view)(),
+        module.desc.params.len(),
         device_line,
     );
     front.haptics = haptics;

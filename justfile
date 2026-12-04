@@ -36,7 +36,7 @@ wt-rm slug:
 wt-ls:
     git worktree list
 
-# Run oqo (windowed; Esc grabs/releases the trackpad, cmd-q quits). `just run --fullscreen`, `--secs 20`, `--vol 0.1`.
+# Run oqo (windowed; `--module <id>` picks a registered module (`just run modules` lists them); Esc grabs/releases the trackpad, cmd-q quits). `just run --fullscreen`, `--secs 20`, `--vol 0.1`.
 run *args:
     cargo run --release -p oqo -- {{args}}
 

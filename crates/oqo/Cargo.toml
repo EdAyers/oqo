@@ -14,6 +14,7 @@ oqo-engine = { path = "../oqo-engine" }
 oqo-gfx = { path = "../oqo-gfx" }
 oqo-io = { path = "../oqo-io" }
 oqo-mod-saw = { path = "../oqo-mod-saw" }
+oqo-modules = { path = "../oqo-modules" }
 oqo-module = { path = "../oqo-module" }
 rtrb = "0.4.1"
 wgpu = "24"

@@ -1453,6 +1453,7 @@ dependencies = [
  "oqo-io",
  "oqo-mod-saw",
  "oqo-module",
+ "oqo-modules",
  "png",
  "rtrb",
  "wgpu",
@@ -1511,6 +1512,14 @@ dependencies = [
 [[package]]
 name = "oqo-module"
 version = "0.0.0"
+
+[[package]]
+name = "oqo-modules"
+version = "0.0.0"
+dependencies = [
+ "oqo-mod-saw",
+ "oqo-module",
+]
 
 [[package]]
 name = "orbclient"

@@ -1,0 +1,34 @@
+//! The module registry: a plain list of every module the app can run. No
+//! plugin loading (hosting is Phase 4). `just new-module <name>` appends to
+//! this file and to `Cargo.toml` at the `new-module:` marker comments, so keep
+//! the markers. The harness (`oqo-harness`) tests every entry listed here.
+
+use oqo_module::ModuleEntry;
+
+pub static REGISTRY: &[&ModuleEntry] = &[
+    &oqo_mod_saw::ENTRY,
+    // new-module:entries
+];
+
+/// Looks a module up by its descriptor id (`ModuleDesc::id`).
+pub fn find(id: &str) -> Option<&'static ModuleEntry> {
+    REGISTRY.iter().copied().find(|e| e.desc.id == id)
+}
+
+/// Descriptor ids of every registered module, in registry order.
+pub fn ids() -> Vec<&'static str> {
+    REGISTRY.iter().map(|e| e.desc.id).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn ids_are_unique_and_findable() {
+        let ids = super::ids();
+        for (i, id) in ids.iter().enumerate() {
+            assert!(!ids[..i].contains(id), "duplicate module id {id}");
+            assert_eq!(super::find(id).unwrap().desc.id, *id);
+        }
+        assert!(super::find("no-such-module").is_none());
+    }
+}

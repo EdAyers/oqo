@@ -1,0 +1,13 @@
+[package]
+name = "oqo-modules"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+oqo-module = { path = "../oqo-module" }
+# new-module:deps
+oqo-mod-saw = { path = "../oqo-mod-saw" }
