@@ -1445,6 +1445,31 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 [[package]]
 name = "oqo"
 version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "oqo-edge",
+ "oqo-engine",
+ "oqo-gfx",
+ "oqo-io",
+ "oqo-mod-saw",
+ "oqo-module",
+ "png",
+ "rtrb",
+ "wgpu",
+]
+
+[[package]]
+name = "oqo-edge"
+version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "cpal",
+ "oqo-gfx",
+ "oqo-io",
+ "pollster",
+ "wgpu",
+ "winit",
+]
 
 [[package]]
 name = "oqo-engine"
@@ -1453,6 +1478,17 @@ dependencies = [
  "assert_no_alloc",
  "hound",
  "oqo-module",
+]
+
+[[package]]
+name = "oqo-gfx"
+version = "0.0.0"
+dependencies = [
+ "bytemuck",
+ "fontdue",
+ "png",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

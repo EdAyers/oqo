@@ -212,7 +212,13 @@ impl Engine {
 
     /// Queues a command. Timed commands (`at: Some(sample)`) land on that exact
     /// sample (notes) or at the sub-block it falls in (params); `None` and
-    /// past times fire at the start of the next sub-block.
+    /// past times fire at the start of the next sub-block to be rendered.
+    ///
+    /// The engine renders whole blocks into a small FIFO, so it can be up to 63
+    /// frames *ahead* of what the caller has consumed: a command stamped inside
+    /// that stretch is late by up to that much. Callers that need exact placement
+    /// (offline replay) consume only up to a multiple of 64 before pushing; a live
+    /// 64-frame callback is always aligned.
     pub fn push_command(&mut self, cmd: Command) {
         let (at, ev) = match cmd {
             Command::SetParam { addr, norm, at } if addr.track == 0 => (

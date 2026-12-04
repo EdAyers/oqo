@@ -36,6 +36,14 @@ wt-rm slug:
 wt-ls:
     git worktree list
 
+# Run oqo (windowed; Esc grabs/releases the trackpad, cmd-q quits). `just run --fullscreen`, `--secs 20`, `--vol 0.1`.
+run *args:
+    cargo run --release -p oqo -- {{args}}
+
+# Replay an input log headless: `just replay scratch/oqo-123.jsonl --wav out.wav --png-dir scratch/frames`.
+replay log *args:
+    cargo run --release -p oqo -- replay {{log}} {{args}}
+
 # Launch a prototype: `just try <name> [args]` runs crate `lab-<name>` (release). No per-lab recipes needed.
 try name *args:
     cargo run --release -p lab-{{name}} -- {{args}}

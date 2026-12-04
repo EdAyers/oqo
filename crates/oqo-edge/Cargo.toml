@@ -1,0 +1,17 @@
+[package]
+name = "oqo-edge"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+assert_no_alloc = { version = "1.1.2", default-features = false }
+cpal = "0.18.2"
+oqo-gfx = { path = "../oqo-gfx" }
+oqo-io = { path = "../oqo-io" }
+pollster = "0.4"
+wgpu = "24"
+winit = "0.30"

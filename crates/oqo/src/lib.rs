@@ -1,0 +1,25 @@
+//! oqo, the app: surface layer (`session`: keys/touches → commands), screen
+//! (`ui`), the live plumbing (`live`) and the headless path (`replay`,
+//! `frames`) that runs the very same session and engine without hardware.
+
+pub mod demo;
+pub mod frames;
+pub mod live;
+pub mod replay;
+pub mod session;
+pub mod ui;
+
+use oqo_module::ModuleEntry;
+
+/// The instrument oqo starts with (the module registry arrives with M2/M7).
+pub static DEFAULT_MODULE: ModuleEntry = oqo_mod_saw::ENTRY;
+
+pub fn load_log(path: &std::path::Path) -> std::io::Result<Vec<oqo_io::InputEvent>> {
+    let f = std::io::BufReader::new(std::fs::File::open(path)?);
+    oqo_io::read_log(f)?.collect()
+}
+
+// Unit tests need the allocation-guard allocator, like the binary.
+#[cfg(test)]
+#[global_allocator]
+static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;

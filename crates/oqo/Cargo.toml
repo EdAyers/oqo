@@ -8,3 +8,15 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+assert_no_alloc = { version = "1.1.2", default-features = false }
+oqo-edge = { path = "../oqo-edge" }
+oqo-engine = { path = "../oqo-engine" }
+oqo-gfx = { path = "../oqo-gfx" }
+oqo-io = { path = "../oqo-io" }
+oqo-mod-saw = { path = "../oqo-mod-saw" }
+oqo-module = { path = "../oqo-module" }
+rtrb = "0.4.1"
+wgpu = "24"
+
+[dev-dependencies]
+png = "0.17"

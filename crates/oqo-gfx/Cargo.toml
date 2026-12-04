@@ -1,0 +1,15 @@
+[package]
+name = "oqo-gfx"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+bytemuck = { version = "1", features = ["derive"] }
+fontdue = "0.9"
+pollster = "0.4"
+png = "0.17"
+wgpu = "24"

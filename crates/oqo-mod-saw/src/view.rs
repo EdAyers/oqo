@@ -71,9 +71,9 @@ impl View for SawView {
             let x = x_of(f.clamp(F_LO, F_HI), w);
             let y = y_of(mag_db(f.clamp(F_LO, F_HI), fc, q), h);
             let level = (ctx.telemetry.words[TEL_VOICE0 + i] * 3.0).clamp(0.3, 1.0);
-            let r = 1.0 + v.env.clamp(0.0, 1.0) * 5.0;
-            for dy in -6..=6 {
-                for dx in -12..=12 {
+            let r = 2.5 + v.env.clamp(0.0, 1.0) * 4.5;
+            for dy in -7..=7 {
+                for dx in -14..=14 {
                     let d = ((dx as f32 * 0.5).powi(2) + (dy as f32).powi(2)).sqrt();
                     if d <= r {
                         canvas.dot(x + dx, y + dy, level);
