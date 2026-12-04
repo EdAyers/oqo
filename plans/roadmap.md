@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 0 (setup) done. Next: Phase 1 (gesture lab).
+> **Status:** Phase 1 in progress. Spikes `spike-input`, `spike-audio`, `spike-gfx` built, waiting on Ed's `just try`s; gesture lab next.
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
