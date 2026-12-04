@@ -10,13 +10,7 @@
 
 #![allow(dead_code)] // throwaway lab: probe fields kept for ad-hoc inspection
 
-mod clock;
-mod device;
-mod engine;
-mod live;
-mod offline;
-mod report;
-mod synth;
+use lab_audio::{clock, device, live, offline, report};
 
 use oqo_io::{InputEvent, Key, KeyEvent, LogWriter, Nanos};
 use std::io::{BufReader, Read};

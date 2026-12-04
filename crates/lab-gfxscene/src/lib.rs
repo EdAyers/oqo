@@ -9,13 +9,15 @@
 pub const COLS: usize = 96;
 pub const ROWS: usize = 30;
 
-/// Colour identity per mode (number keys 1-5).
-pub const MODES: [(&str, [f32; 3]); 5] = [
+/// Colour identity per mode (number keys 1-5; 6+ are used by the gesture lab's helper modes).
+pub const MODES: [(&str, [f32; 3]); 7] = [
     ("SYNTH", [1.0, 0.45, 0.1]),
     ("DRUM", [0.2, 0.9, 1.0]),
     ("TAPE", [0.9, 0.9, 0.85]),
     ("MIX", [0.4, 1.0, 0.4]),
     ("FX", [1.0, 0.2, 0.7]),
+    ("CHORDS", [1.0, 0.85, 0.15]),
+    ("PRESSURE", [0.55, 0.5, 1.0]),
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -49,7 +51,7 @@ pub fn dot_pos(bit: usize) -> (usize, usize) {
 
 pub const BPM: f32 = 120.0;
 
-fn put(cells: &mut [Cell], x: usize, y: usize, s: &str, level: f32) {
+pub fn put(cells: &mut [Cell], x: usize, y: usize, s: &str, level: f32) {
     for (i, ch) in s.chars().enumerate() {
         if x + i < COLS && y < ROWS {
             let c = &mut cells[y * COLS + x + i];
@@ -59,7 +61,7 @@ fn put(cells: &mut [Cell], x: usize, y: usize, s: &str, level: f32) {
     }
 }
 
-fn set_dot(cells: &mut [Cell], px: i32, py: i32, level: f32) {
+pub fn set_dot(cells: &mut [Cell], px: i32, py: i32, level: f32) {
     if px < 0 || py < 0 {
         return;
     }

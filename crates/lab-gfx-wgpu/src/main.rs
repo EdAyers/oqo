@@ -4,10 +4,8 @@
 //! just try gfx-wgpu --secs 5          windowed, auto-exit, print frame stats
 //! just try gfx-wgpu --png out.png [--mode 0..4] [--t 1.3] [--size 1920x1080]
 //! just try gfx-wgpu --bench 600       headless GPU frame time
-mod renderer;
-
+use lab_gfx_wgpu::{Renderer, headless_device};
 use lab_gfxscene as scene;
-use renderer::Renderer;
 use std::sync::Arc;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
@@ -21,17 +19,6 @@ fn arg(name: &str) -> Option<String> {
     a.iter()
         .position(|x| x == name)
         .and_then(|i| a.get(i + 1).cloned())
-}
-
-fn headless_device() -> (wgpu::Device, wgpu::Queue, String) {
-    let inst = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
-    let adapter = pollster::block_on(inst.request_adapter(&wgpu::RequestAdapterOptions::default()))
-        .expect("no adapter");
-    let name = adapter.get_info().name;
-    let (d, q) =
-        pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default(), None))
-            .unwrap();
-    (d, q, name)
 }
 
 fn size_arg() -> (u32, u32) {
