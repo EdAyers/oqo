@@ -124,6 +124,34 @@ Nothing here needs your judgement of feel; two optional listens:
 - `just module` could diff PNGs between runs to flag unintended view changes.
 - Per-module harness overrides (e.g. "this param needs a held 3 s note") if a real module needs them; none does yet.
 
-## Contract changes
+## Contract changes (proposed, from the fm friction round)
+Proposed wording for **docs/modules.md amendment 5** (lead to fold in; replaces "piecewise-linear ramps per sub-block"):
+
+> 5. **Voices see split-independent values.** The host renders on a global 64-frame grid and additionally cuts at command times; none of that is visible to a module. `VoiceCtx.env` is an `EnvBlock`: the host envelope exactly per frame (`env.at(i, n)`, `from`, `to`), the same numbers the host multiplies the output by. Params are smoothed once per global 64-frame cell and each `Ramp` is a slice of that cell's straight line, so `ramp.at(i, n)` is bit-identical however the cell is cut (stepped params jump at the cell start). A param command takes effect at the next cell start (<= 63 frames, ~1.3 ms); note events stay sample-exact. A host-envelope voice is freed on the exact frame its envelope falls below 1e-4. `Ramp` has private fields: construct with `Ramp::new/flat`. `pitch` stays a plain per-block ramp (constant unless a bend event moves it). The harness `chunks` check therefore compares against the unsplit render at 1e-4 of peak (-80 dB; saw and fm: exactly 0).
+
+Other:
+- `VoiceCtx.env` type changed `Ramp` -> `EnvBlock<'a>` (`at`, `from`, `to` still work; `Ramp` fields are no longer public to struct-literal).
+- Idea, not done: numeric values for stepped params (`ParamKind::Stepped { labels, values }`) so DSP and view need no private table. Today the doc says: one const table next to the labels.
+- Idea, not done: sample-accurate param commands (re-plan the remainder of the cell) if a module ever needs < 1.3 ms param timing.
+
+## Friction round 2 (fm proof): what changed
+Source: `plans/authoring-proof.md`. Commits on `authoring` after the proof.
+
+**1. Root cause (fm item 5).** Per-sub-block linear ramps made `ctx.env`/params non-linear-use depend on split positions, plus a second hidden cause found while tightening: a host-env voice was freed at the end of the sub-block in which env < 1e-4, so the tail cut moved with the splits.
+- `EnvBlock` (per-frame exact env), params smoothed once per global cell and sliced (`Ramp::cell_slice`, `Ramp::at` bit-exact), exact-frame voice free. Engine test `env_and_param_values_do_not_depend_on_command_splits` (non-linear use of env and a moving param, splits every 37 frames + odd positions, `assert_eq!` bit-identical).
+- **CPU (harness `cpu`, saw, 3 runs each, release build):** before 0.21% of a core per voice (8 voices 1.7%), after 0.23% (1.9%): about +10%, from `Ramp::at` doing int-to-float conversion and the per-frame env array; negligible in absolute terms (3% budget). fm: 0.11% with its private envelope, 0.13% with `ctx.env` (8 voices 1.0%).
+- **chunks tolerance:** 3% -> 0.01% of peak (1e-4, -80 dB). saw: was 0.52%, now exactly 0; fm: exactly 0; the harness's good `Own` module differs 0.003% (its `Done` cut is block-granular; that is the module's own, hence not 1e-6).
+- **fm workaround no longer needed:** fm now drives INDEX from `ctx.env.at(i, n)` (private `sweep` removed); passes everything. Sound note for Ed: the index now follows the host ADSR (so the ENV page shapes the pluck, release also darkens), not a fixed 0.4 s decay; SNAP still sets how much. Worth a listen.
+- Side effect to know: a param command now lands up to 63 frames later than before (stepped values too).
+
+**2. Chunk messages.** Failure names the script event nearest the first divergence (`note-on id 1 (scale degree 3) at frame 53, 26 frames earlier`), picks a hint by whether the divergence is at a note start or later, and the generic hint now lists the real remaining causes (`.to`/`.from` read once per call, per-call counters...). Tested in `broken.rs`. (The harness cannot name the voice index: the engine does not expose slots; it says "the voice playing that note".)
+
+**3. PNGs.** The one-note/chord PNGs did have voices held; the footer's `fingers 0` is trackpad input, which misled. Added `view-chord-released.png` (voices in release), the hud line names the state, the report prints a `shows:` caption under each PNG, and the doc has a table with that caveat. Looked at `fm/view-one-note.png` and `view-chord-released.png`: 1 and 5 voice dots visible.
+
+**4. Doc + scaffold.** `docs/writing-modules.md`: telemetry read (`ctx.telemetry.words[TEL_VOICE0 + i]`), stepped constructor + const-table pattern + how DSP/view get the index, `VoiceCtx` field table, `Ramp::at` / `EnvBlock` semantics, chunks row, PNG table, commit scope `mod-<name>` (AGENTS.md). Scaffold view reads one telemetry word per voice (bar height); scaffold voice uses `ctx.pitch.at`. Numeric stepped values: not added (API change; see ideas).
+
+**5. Noise.** `just check` = `scripts/check.sh`: one line per step, full output only on failure (`just check-verbose` for all). Output now: `check: fmt ok / clippy ok / test ok (110 passed, 1 ignored, 6s) / all green`. The `block v0.1.6` future-incompat note comes from wgpu 24 -> wgpu-hal -> metal 0.31; no compatible bump exists without moving wgpu (API-breaking for oqo-gfx and the labs), so it is silenced with `[future-incompat-report] frequency = "never"` in `.cargo/config.toml`. Revisit when wgpu is bumped.
+
+**Left:** fm friction items 6, 10 (nits: threshold readability in params output, `Curve::Pow` direction) untouched; stepped numeric values; the harness cannot name a voice index.
 
 ## Decisions / feedback

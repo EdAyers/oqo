@@ -242,10 +242,11 @@ fn a_hanging_voice_is_caught() {
 
 #[test]
 fn chunk_dependence_is_caught() {
-    bites(
-        checks::chunks(entry::<SPLIT_DEPENDENT>(&HOST_DESC)),
-        "split",
-    );
+    let c = checks::chunks(entry::<SPLIT_DEPENDENT>(&HOST_DESC));
+    bites(c.clone(), "split");
+    // the message names the nearest note event and a hint
+    assert!(c.summary.contains("nearest event: note-on id 1"), "{c:?}");
+    assert!(c.fix.contains("per-call counters"), "{c:?}");
 }
 
 #[test]
