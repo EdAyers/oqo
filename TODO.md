@@ -5,17 +5,17 @@ their track file and the lead copies them here on merge.
 
 ## Phase 1: gesture lab + derisk
 
-- [ ] Brief and start the gesture lab track (`plans/gesture-lab.md`), see roadmap Phase 1.
-- [ ] Spike: raw multitouch + key capture (`spike-input`): built (own dlopen FFI, CGEventTap); waiting on Ed: permissions, pressure max, rollover test, `--grab`.
-- [ ] Spike: low-latency audio (`spike-audio`): built (cpal + rtrb, 64 frames, ~2ms key→CoreAudio); waiting on Ed's ears.
-- [ ] Spike: graphics stack (`spike-gfx`): wgpu + raylib built, recommends wgpu; waiting on Ed's look + webview call.
-- [ ] Brief gesture lab once spikes merge: lab-input edge + lab-audio synth + chosen renderer.
-- [ ] Merge spikes (expect a trivial conflict in `.agents/skills/verify/SKILL.md`).
-- [ ] oqo-io v1 from spike-input proposals: `Key::F13..F20`, pressure as raw units, `angle` is constant.
+- [ ] Gesture lab track (`plans/gesture-lab.md`): wgpu window + multitouch + synth, mapping variants; pick a mapping and freeze N.
+- [ ] Pressure calibration: max raw `pressure` on the built-in trackpad (Ed, in the gesture lab).
+- [ ] Keyboard rollover/ghosting on grid chord shapes (Ed, in the gesture lab).
+- [x] Spike: raw multitouch + key capture (`spike-input`): own dlopen FFI, ~126Hz, no permissions. Terminal key capture abandoned (Ghostty), keys move to the GUI window.
+- [x] Spike: low-latency audio (`spike-audio`): cpal + rtrb, 64 frames, ~2ms key → CoreAudio.
+- [x] Spike: graphics stack (`spike-gfx`): wgpu chosen.
+- [x] oqo-io: `Key::F13..F20`, reserved keys (Caps Lock/F13), honest touch field docs.
 - [x] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format → `crates/oqo-io` (JSONL, v0).
 
 ## Tooling
 
 - [ ] Add `sccache` if per-worktree builds get slow.
-- [ ] Real-time safety check (rtsan / assert_no_alloc) once there is an audio thread.
+- [ ] Real-time safety check: `assert_no_alloc` in lab-audio; rtsan for locks/syscalls in Phase 2.
 - [x] `just try <name>` convention: runs crate `lab-<name>`.

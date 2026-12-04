@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 1 in progress. Spikes `spike-input`, `spike-audio`, `spike-gfx` built, waiting on Ed's `just try`s; gesture lab next.
+> **Status:** Phase 1 in progress. Spikes done and merged (audio, input, wgpu decided). Next: gesture lab (`gesture-lab` track).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -142,13 +142,20 @@ perform/record the result. AI is for building the tool, not for making the music
 
 - **Rust**, native macOS. Not web: the browser can't give raw multitouch,
   haptics, reliable modifier/cmd capture, or low-latency audio input.
-- Audio via CoreAudio (`cpal` or direct), 64–128 sample buffers.
-- Raw multitouch via the private `MultitouchSupport` framework
-  (cf. OpenMultitouchSupport). Key capture via fullscreen + `CGEventTap`
-  (needs Input Monitoring permission).
-- The UI layer is open: native GPU grid renderer (wgpu) vs a webview for
-  faster UI hot-reload. Decide after Phase 1.
-- i've enjoyed using raylib in the past for visualisations, might be worth considering
+- **Audio (decided, spike-audio):** `cpal` + `rtrb` SPSC ring for events,
+  64-frame buffers. Measured key → samples handed to CoreAudio ~2ms median
+  (built-in speakers add ~16ms of their own DSP). Callback runs under
+  `assert_no_alloc`.
+- **Multitouch (decided, spike-input):** own `dlopen` FFI to the private
+  `MultitouchSupport` framework, ~126Hz frames, needs no permissions.
+- **Keys (decided):** captured by the focused app window (winit), not a
+  terminal or `CGEventTap`, so no Input Monitoring prompt. Revisit only if
+  something we need (cmd-combos, fn) can't be captured that way.
+- **Caps Lock / F13 are reserved (decided).** Ed remaps Caps Lock → F13
+  system-wide for text completion; oqo never binds or grabs it
+  (`oqo_io::Key::is_reserved`).
+- **UI (decided, spike-gfx):** native wgpu grid renderer (Metal), headless
+  frame → PNG. Ed: "looks fantastic". Raylib and webview dropped.
 
 ### Record/replay boundary (decided)
 
@@ -289,7 +296,6 @@ Roughly in order of how much I miss them:
 
 ## Open questions
 
-- UI tech: native wgpu grid vs webview.
 - Module hosting: dylib vs WASM vs Faust JIT (or a mix).
 - Is the fixed colour/space/glue effect layout right, or too restrictive?
 - How many tracks? (9 because of the number row, or fewer?)
