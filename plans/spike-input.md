@@ -156,5 +156,5 @@ Monitoring and restart the terminal. (Multitouch works without it.)
 - Replay prints the summary only (no timed playback to the screen).
 
 ## Decisions / feedback
-- 2026: `just try input doctor` did nothing visible in Ghostty. Ed: don't fight the terminal; capture keys in the GUI window (focused app) instead. Multitouch FFI edge is kept.
+- `just try input doctor` did nothing visible in Ghostty. Ed: don't fight the terminal; capture keys in the GUI window (focused app) instead. Multitouch FFI edge is kept.
 - Caps Lock is remapped to F13 system-wide for Ed's text completions. Never change or grab it; oqo treats F13/Caps Lock as reserved.
