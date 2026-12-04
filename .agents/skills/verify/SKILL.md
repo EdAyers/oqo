@@ -1,0 +1,41 @@
+---
+name: verify
+description: How to check that oqo actually works without hardware or ears - replaying input logs, rendering audio offline and measuring it, screenshotting frames, measuring latency. Use before declaring any task done, and when writing tests.
+---
+
+# Verify
+
+> **Living document.** Phase 0 stub: most senses below don't exist yet.
+> Whenever you build a new way to observe oqo, add it here (command + what it
+> tells you + its limits). Mark each entry ✅ available or 🚧 planned.
+
+The rule: verify the real artifact, not a proxy (prove-it-works principle).
+"It compiles" and "the tests I just wrote pass" are not verification on their own.
+
+## Always
+
+- ✅ `just check`: fmt, clippy `-D warnings`, tests. Required before every commit.
+
+## Senses
+
+| Sense | How | Status |
+| --- | --- | --- |
+| Input replay | record touch/key events at the edge as our own types to a file; replay headless into the app/engine | 🚧 Phase 1 |
+| Offline audio | render input log → WAV, then measure peak / RMS / NaN / denormal / spectrum / onsets with tolerances | 🚧 Phase 1-2 |
+| Screen | render a frame headless to PNG, or `screencapture -l <windowid> out.png` of the running app; read the PNG | 🚧 Phase 1 |
+| Latency | key event timestamp → first non-silent output sample; report device, buffer size and what's excluded | 🚧 Phase 1 |
+| RT safety | rtsan / assert_no_alloc on the audio thread in tests | 🚧 Phase 2 |
+
+## What you can't verify
+
+Feel, sound quality, latency *perception*, joy. Don't guess. Give Ed a
+`just try <thing>` recipe and a short checklist in your track file's
+"Try it" section, and say clearly in your report that it's waiting on him.
+
+## Gotchas
+
+- Raw multitouch (MultitouchSupport) and key capture need macOS permissions
+  (Input Monitoring / Accessibility) granted to the terminal running the app.
+  If events don't arrive, check permissions before debugging code.
+- Output through Bluetooth adds ~150ms+; measure latency on built-in output
+  or wired headphones.

@@ -1,0 +1,37 @@
+# oqo task runner. `just` lists recipes.
+
+export PATH := env_var('HOME') + "/.cargo/bin:" + env_var('PATH')
+
+default:
+    @just --list
+
+# The gate: run before every commit.
+check: fmt-check clippy test
+
+fmt:
+    cargo fmt --all
+
+fmt-check:
+    cargo fmt --all -- --check
+
+clippy:
+    cargo clippy --workspace --all-targets -- -D warnings
+
+test:
+    cargo test --workspace
+
+# Create a worktree at ../oqo-wt/<slug> on a new branch, with plans/<slug>.md from the template.
+wt-new slug:
+    scripts/wt.sh new {{slug}}
+
+# Rebase <slug> onto main and fast-forward main to it (lead only, run from ~/oqo on main).
+wt-merge slug:
+    scripts/wt.sh merge {{slug}}
+
+# Remove the worktree and delete its (merged) branch.
+wt-rm slug:
+    scripts/wt.sh rm {{slug}}
+
+# List worktrees.
+wt-ls:
+    git worktree list

@@ -1,0 +1,296 @@
+# oqo — design sketch and roadmap
+
+> **Status:** Phase 0 (setup) done. Next: Phase 1 (gesture lab).
+>
+> Came out of a conversation while writing the 2026 update to Ed's OP-1 post
+> (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
+> "Can I get my dream groovebox without special hardware?").
+>
+> This file is the design sketch + roadmap. Decisions marked **(decided)** are
+> settled; everything else is a hypothesis to test by prototyping, not by
+> designing upfront. Only the lead session edits this file (see
+> [`docs/methodology.md`](../docs/methodology.md)); per-track detail goes in its
+> own `plans/<track>.md`.
+
+## Goal
+
+An instrument for sketching and performing songs on a MacBook alone, with the
+OP-1's _principles_ (not its aesthetics or numbers):
+
+- Fun and immediate. Doesn't need your eyes on the screen.
+- No pointer UI. Keyboard for discrete input, trackpad for continuous input.
+- Thoughtfully limited. Every limit should buy a simpler mental model.
+  Limits that only cause tedium (sample prep, entering patterns) are bugs.
+- Hackable. A small module contract that's easy for me (and agents) to write
+  modules against.
+- Always evolving. In-app feedback goes to an agent, which hot-updates the app
+  while I play.
+
+## Design
+
+Everything here is just initial sketch, not a strict spec!
+
+### Hardware-derived numbers
+
+Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
+
+- **Number row (1–9)** → tracks / presets / loop variations, so each is one keystroke.
+- **4 letter rows** → the playing grid.
+- **Params per module = N**, where N is however many the trackpad can drive
+  well without looking (likely 2–4). Found in the gesture lab (Phase 1),
+  then frozen as a hard rule.
+- **No hidden layers.** No shift-for-more-params. Each module gets at most
+  **one action** (trackpad click / force-click), e.g. re-roll, freeze,
+  tap. If a module needs more, it's two modules.
+
+### Keyboard
+
+- Letter keys form an **isomorphic grid** (rows a fourth apart, à la
+  Linnstrument/Push), not a fake piano.
+- **Global scale lock.** Set the key/scale once; every module follows it.
+- **Chord mode.** Same grid, each key emits a diatonic chord; modifiers add
+  7th / sus / inversion. todo: are these modes sequencers? can they be chained with sequencers?
+- Modifiers (shift / ctrl / opt) are layers. cmd is reserved for app-level things.
+- Hold `?` to overlay the key legend for the current mode.
+
+### Trackpad
+
+Explore, don't decide. Candidates for the gesture lab:
+
+- 4 vertical strips (encoder per strip)
+- two x/y pads (left/right halves)
+- one x/y pad, finger count selects the param pair
+- relative (endless encoder) vs absolute (position = value) -> imo relative is better.
+- Force Touch pressure as velocity / aftertouch / extra axis
+- haptic detents and downbeat ticks via `NSHapticFeedbackManager`
+
+Wildcard: the lid-angle sensor on recent MacBooks as a continuous controller.
+
+### Screen
+
+- Monospace, character-grid aesthetic (Pragmata Pro, algorave vibes), drawn
+  on the GPU so there's sub-cell animation (braille dots = 2×4 px per cell),
+  glow, etc.
+- Readable in peripheral vision: each mode has a full-screen colour identity,
+  the beat pulses on the screen edge, and param colours always sit in the same
+  screen regions as their trackpad zones.
+- The screen teaches you. Every module has a playful visualisation that
+  reflects its params.
+
+### Signal model
+
+Every track has the same shape:
+
+```
+keys → sequencer → instrument → effects → track
+```
+
+module kinds: **sequencer, instrument, effect**, and possibly **lfo/modulation**.
+
+- **Sequencers transform note events.** Input is what you play, output is
+  notes. Scale lock, chord mode, arp, Endless-style step entry, Grids,
+  Euclid and Marbles-style randomness all fit this one shape.
+- **Instruments** turn notes into audio (synths, samplers, drum kits).
+- **Effects** process audio.
+- **lfo** modulation of parameters (see section below, might not be needed)
+
+### Effects: fixed slots, fixed jobs
+
+A middle ground between one effect (OP-1) and unlimited chains (faff):
+
+- per track: one **colour** slot (drive, filter, crush) + one **space** slot
+  (delay, reverb)
+- master: one **glue** slot (compressor, tape)
+
+Never reordered, never added to, so the screen layout and mental model don't
+change. To revisit after playing with it.
+
+### Modulation: motion recording
+
+todo; figure out if we really need lfo modules
+
+- Hold record and twiddle: the movement loops over the **track's loop length**.
+- One motion lane per param. Twiddling again overwrites; a dedicated gesture clears it.
+- Envelope follower (sidechain from any track) is the only non-performed
+  modulation source, because sidechain can't be played by hand.
+- Elektron-style p-locks (values per step) can live inside step-sequencer
+  modules rather than being a global system.
+
+One reason why you might still want lfo modules other than motion recording is for things like envelope following, random etc.
+I'm tempted to say that motion recording should be implemented as an lfo module.
+counterpoint; most lfos are added _after_ playing with the parameter manually first.
+
+### Arrangement: looper (decided-ish)
+
+- Tracks are loops; loop length is snapped to bars, set by the first recording.
+  loops can have multi-bar or a fractional-power-of-two length
+- Number keys pick a variation slot per track (a tiny clip launcher).
+- The **song is a stereo recording of a performance**. You arrange by playing.
+- An **always-on ghost recorder** captures everything, so improvised ideas are
+  never lost. This replaces undo.
+- Stereo throughout (decided). Tape/loop length is not artificially limited.
+
+### Creative assistance rule
+
+Generators can be **played, but not prompted**. Scale lock, chord keys and
+generative sequencers produce material, but you steer them live and have to
+perform/record the result. AI is for building the tool, not for making the music.
+
+## Architecture
+
+### Language and platform (decided)
+
+- **Rust**, native macOS. Not web: the browser can't give raw multitouch,
+  haptics, reliable modifier/cmd capture, or low-latency audio input.
+- Audio via CoreAudio (`cpal` or direct), 64–128 sample buffers.
+- Raw multitouch via the private `MultitouchSupport` framework
+  (cf. OpenMultitouchSupport). Key capture via fullscreen + `CGEventTap`
+  (needs Input Monitoring permission).
+- The UI layer is open: native GPU grid renderer (wgpu) vs a webview for
+  faster UI hot-reload. Decide after Phase 1.
+- i've enjoyed using raylib in the past for visualisations, might be worth considering
+
+### Record/replay boundary (decided)
+
+Every input and output crosses a boundary where it is converted to our own
+types and can be recorded and replayed headless:
+
+- input: raw MultitouchSupport frames / key events → `TouchFrame` / `KeyEvent`
+  at the edge, loggable to a file;
+- audio: the engine can render offline (input log → WAV);
+- screen: frames can be rendered headless to PNG.
+
+This gives agents "senses" (see [`docs/methodology.md`](../docs/methodology.md#senses)),
+and is the same machinery as the feedback key (Phase 4).
+
+### Process split
+
+- **Engine process:** small, stable, rarely changed. Audio I/O, clock,
+  scheduler, module host. Real-time safe.
+- **Control/UI process:** input, screen, state, agent integration. Changes
+  constantly and gets hot-reloaded.
+- They talk over shared-memory ring buffers (or OSC to start with). If the UI
+  crashes, the music keeps playing (the scsynth/sclang model).
+
+### Module contract (decided in principle)
+
+A module = **DSP + N params + optional action + visualisation + presets**.
+
+Open questions:
+
+- How modules are hosted: native dylib vs **WASM** (wasmtime / wasm3). WASM
+  gives sandboxing, so agent-written modules can't take down the engine, plus
+  language freedom (Zig modules are possible again). The cost is some
+  performance. Faust via libfaust JIT is another hot-reload route.
+- How state carries across a hot swap: params + preset state only? Run old
+  and new side by side, crossfade, and keep the old one for rollback. -> this question is also important for normal use - when an effect is swapped out, you don't want it to click etc
+
+### State
+
+- Project state is **one plain serialisable document** (tracks, loops,
+  motion lanes, module params, presets). -> possibly don't need motion lanes if we store the audio of the loops rather than sequencer data. I kind of lean towards storing the audio because then we are free to mutate code in modules without worrying about breaking other songs. It also becomes more complex managing The main downside of directly storing the audio is it's harder to do param variations, one off fills and sequencer variation.
+- **Every input is logged as an event.** That gives replay, rollback, and
+  reproducible bug reports.
+
+### Timing
+
+- Sample-accurate event timestamps, one master clock for loops, sequencers and
+  time-stretch.
+- Explicit input quantisation policy.
+- Detect Bluetooth output (~150ms+ latency) and warn.
+
+### Borrowable DSP
+
+| Library                                                              | Licence                  | Use                                          |
+| -------------------------------------------------------------------- | ------------------------ | -------------------------------------------- |
+| Mutable Instruments eurorack (Plaits, Rings, Clouds, Grids, Marbles) | MIT                      | instruments, drums seq, randomness           |
+| Airwindows                                                           | MIT                      | quirky few-param effects                     |
+| DaisySP                                                              | MIT                      | general synth/effect building blocks         |
+| Signalsmith Stretch                                                  | MIT                      | time-stretch for loop sync / tape tricks     |
+| Faust + libraries                                                    | compiler GPL, output any | writing new DSP, JIT hot reload              |
+| aubio                                                                | GPL                      | onset/pitch detection (auto-chop, auto-root) |
+| fundsp, nih-plug                                                     | MIT/ISC                  | Rust DSP / plugin plumbing                   |
+| Surge, Vital                                                         | GPL                      | only if the project goes GPL                 |
+
+### Software factory
+
+- A **feedback key** captures the last ~30s of input events, a state
+  snapshot, an audio clip and the logs, and queues an agent task with them.
+- Every hot update is a git commit; a key combo rolls back to the last version.
+- Automated guards for agent-written code:
+  - no allocation / locks / logging on the audio thread
+  - offline render tests: NaN/denormal, CPU budget, level blow-ups
+  - loudness/spectral checks rather than bit-exact goldens (avoid flakiness)
+- "Does it sound good / spark joy" stays a human judgement.
+
+## Roadmap
+
+Ordered by risk. Each phase ends with me playing with it and deciding what
+to change.
+
+### Phase 0 — setup ✅
+
+1. [x] decide on a name - let's go with 'oqo', it doesn't mean anything
+2. [x] make a new repo in ~/oqo (local only, no remote)
+3. [x] decide on agentic software methodology - eg conventions on planning, inter-agent communication, worktrees etc.
+   → [`docs/methodology.md`](../docs/methodology.md), `AGENTS.md`, `.agents/skills/`, `.pi/`
+4. [x] move this plan to the new repo (+ copy of the OP-1 post in `docs/inspiration/`)
+5. [x] `just check` gate green on a placeholder Cargo workspace
+
+### Phase 1 — Gesture lab + latency check + derisk architecture choices
+
+goal is to make a 'hello world' with a minimal demonstration of all the io we need, graphics and a gesture lab
+whose purpose is to try to figure out a good first version of using trackpad as encoders so that we can pin down a parameter number.
+
+#### gesture lab
+
+minimal app: raw multitouch + keyboard in, one simple synth out, a hotkey
+to switch between candidate trackpad mappings.
+
+Acceptance:
+
+- Measured key → sound latency is acceptable (target < 10ms excluding output device).
+- Built-in keyboard tested for ghosting/rollover on chord shapes on the grid layout.
+- A trackpad mapping chosen, and N (params per module) frozen.
+- Can play keys with one hand and control params with the other without
+  looking at the screen.
+
+### Phase 2 — Engine + module contract
+
+- Engine process + control process with the ring-buffer link.
+- Module contract written down (in the new repo's docs) and implemented.
+- One instrument (Plaits port), one effect, scale lock, isomorphic grid.
+- Module hosting decision made (dylib vs WASM vs Faust JIT).
+
+### Phase 3 — Looper + motion recording
+
+- Multiple tracks, bar-snapped loops, variation slots on the number keys.
+- Motion lanes per param.
+- Ghost recorder + stereo master recording.
+- First character-grid visual design pass.
+
+### Phase 4 — Feedback key + hot reload
+
+- State document + input event log.
+- Module hot-swap with crossfade and rollback.
+- Feedback key → agent task → hot update loop, end to end.
+
+### Phase 5+ — Grow it by playing
+
+Roughly in order of how much I miss them:
+
+- Chord-mode sequencer
+- Grids-style drum sequencer with fills/variations
+- Drum sampler with auto-chop (onset detection) and auto-root
+- Dr.Rex-style loop slicer
+- Envelope follower / sidechain
+- More instruments and Airwindows-style effects, each given the
+  "N params + visualisation" treatment
+
+## Open questions
+
+- UI tech: native wgpu grid vs webview.
+- Module hosting: dylib vs WASM vs Faust JIT (or a mix).
+- Is the fixed colour/space/glue effect layout right, or too restrictive?
+- How many tracks? (9 because of the number row, or fewer?)
+- Saving/projects: how much persistence before it undermines "throw things away"?
