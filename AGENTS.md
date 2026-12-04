@@ -14,7 +14,7 @@ oqo: an OP-1-inspired instrument for the MacBook (keyboard + trackpad, no pointe
 - `docs/inspiration/`: Ed's own writing. Read-only for agents (enforced by `.pi/extensions/protected-paths.ts`).
 - `TODO.md`: issue tracker. Tick items off when done.
 - `scratch/`: throwaway files and prototypes. Not checked in.
-- `.agents/skills/`: project skills (`principles`, `prototype`, `verify`, `handoff`, `pickup`).
+- `.agents/skills/`: project skills (`principles`, `prototype`, `verify`, `handoff`, `pickup`, `module`).
 - `.pi/`: Pi extensions (`notify`, `protected-paths`, `subagent`) and subagent definitions (`.pi/agents/`).
 
 # Rules

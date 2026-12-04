@@ -1,6 +1,6 @@
 # Module authoring workflow (Phase 2, M2)
 
-> **Status:** in progress. **Branch:** authoring
+> **Status:** built, waiting on the lead's review (and the fresh-agent proof module). **Branch:** authoring
 
 ## Goal
 Make writing an oqo module fast and safe for Ed and for agents. "Hackable"
@@ -49,15 +49,80 @@ Other kinds' templates beyond stubs (M4–M6), picker UI (M7), hot reload
 using only your doc: write the doc for that reader.
 
 ## Done when
-- [ ] `just new-module foo && just module foo && just run --module foo` works
+- [x] `just new-module foo && just module foo && just run --module foo` works
       from a clean tree (test it, then delete foo).
-- [ ] Harness runs for every registered module in `just check`.
-- [ ] SAW passes; harness findings recorded.
-- [ ] A deliberately broken module (NaN, allocation, dead param, hanging
+- [x] Harness runs for every registered module in `just check`.
+- [x] SAW passes; harness findings recorded.
+- [x] A deliberately broken module (NaN, allocation, dead param, hanging
       voice) fails with a clear message: prove each check bites (in tests).
-- [ ] `docs/writing-modules.md` + module skill written.
+- [x] `docs/writing-modules.md` + module skill written.
+
+## What was built
+| piece | where |
+|---|---|
+| Registry: a plain `REGISTRY: &[&ModuleEntry]` + `find(id)` / `ids()`; `just new-module` appends at the `new-module:` marker comments | `crates/oqo-modules` |
+| App selection: `--module <id>` for `just run` and `just replay`; `oqo modules` lists them (default stays `saw`) | `crates/oqo/src/main.rs` |
+| Harness library + `oqo-harness` bin (`just module <id>`, `--all`) | `crates/oqo-harness` (`checks.rs`, `rig.rs`, `dsp.rs`, `view.rs`, `alloc.rs`) |
+| `just check` runs the harness for every registered module (+ the template) | `tests/registry.rs`, `tests/template.rs` |
+| Each check biting on a deliberately broken module (15 faults) | `tests/broken.rs` |
+| Template = a real, compiling, harness-tested module (sine + TIMBRE/FINE); `scripts/new-module.sh` copies + renames + registers it | `crates/oqo-mod-template`, `scripts/new-module.sh` |
+| Doc + skill | `docs/writing-modules.md`, `.agents/skills/module/SKILL.md`, `verify` skill row, `AGENTS.md` layout line |
+| Engine: `EnvPolicy::Own` honoured (see Contract changes) | `crates/oqo-engine/src/engine.rs` |
+| `[profile.test] opt-level = 2` so the harness is ~1.5 s per module in `just check` and its CPU numbers mean something | root `Cargo.toml` |
+
+Checks (names as in the report): `descriptor`, `output`, `params`, `realtime`, `chunks`, `release`, `cpu`, `view`; thresholds are constants at the top of `checks.rs`, and the docs table lists them. Non-`Voiced` kinds: `descriptor` runs, the rest report `skip` (M4-M6).
+
+## Evidence
+- `just check` green after each commit.
+- **From a clean tree:** `just new-module foo` → `just module foo` (all 8 checks pass, PNGs + WAV written) → `oqo replay <fixture> --module foo` (10.6 s, no NaN, peak 0.25, onsets as the log) → live `oqo --module foo --secs 4 --selftest --vol 0.02 --no-touch --no-log` (windowed; opened, played, quit by itself, no abort from the allocation guard). Then foo was deleted and the registry restored.
+- **Each check bites** (`cargo test -p oqo-harness --test broken -- --nocapture` prints the messages). Faults and what the harness said:
+  - NaN at max TONE → `output`: "266496 NaN/inf samples with params all-max (first at 0.100 s)"
+  - subnormal output → `output`: "266496 denormal samples with params defaults"
+  - too loud → `output`: "peak 1.000 rms 0.249 (limits 0.95 / 0.5): driving the master clipper"
+  - silent → `output`: "peak 0.0003 < 0.02: nearly silent at default params"
+  - `vec![]` in process → `realtime`: "35484 allocations/frees (2270976 bytes) inside process/start/reset"
+  - TONE never read → `params`: "param tone (TONE, index 0) changed nothing audible when swept across its range"
+  - `EnvPolicy::Own` voice that never returns `Done` → `release`: "4 voice(s) still active 2.5 s after note-off (hanging note)"
+  - LFO stepped once per `process` call → `chunks`: "output changes by 160.1% of peak (limit 3%) when the host splits sub-blocks every 61 frames"
+  - 120 `sin` per sample → `cpu`: "6.57% of a core per voice at 48 kHz (4 voices: 26.3%), budget 3%"
+  - `v[3]` on an empty Vec in DSP → reported as `panicked: index out of bounds...`, not a crashed test run
+  - duplicate param id → `descriptor` fails, every other check reports `skip: fix the descriptor first`
+  - view that panics on small canvases / draws nothing → `view` fails; view that ignores telemetry → `view` warns
+  - control: a good module (and a good `Own` module that returns `Done`) passes everything.
+- **PNGs looked at** (`scratch/modules/saw/view-*.png`, 1280x720): the SAW screen at idle (filter curve at 1400 Hz, strips at defaults), and chord with all params at 0.8 (curve peak moved to ~4.8 kHz Q4.7, strips at 80%, voice dots visible on the curve). Template view PNGs written and checked for ink by the harness.
+
+### SAW retrofit: what the harness found
+Nothing needed changing in SAW. Numbers: peak 0.899 / rms 0.070 on the stress script (9 notes on 8 voices), 0.2% of a core per voice, voices free 0.3 s after note-off, every param moves at least two features (`DETUNE`, `VIBRATO`, `ENV`... see `just module saw`). Two things worth knowing:
+1. The first chunk-independence tolerance (0.002 absolute) failed on SAW at 0.0032. Not a SAW bug: the host hands voices piecewise-linear env/param ramps (amendment 5), so splitting a sub-block moves the filter-sweep curve a little (0.5% of peak). The check now uses fixed split patterns and a 3% of peak tolerance; a module that really depends on call boundaries is off by 100%+ (broken test).
+2. SAW's 9-note stress peak (0.899) is close to the 0.95 limit: fine today, but a hotter default would trip `output`.
+
+## Try it (for Ed)
+Nothing here needs your judgement of feel; two optional listens:
+- `open scratch/modules/saw/demo.wav` (a phrase, a chord, then each param swept in turn; run `just module saw` first if it is missing).
+- `just new-module foo && just run --module foo --vol 0.1`, play it, then undo with `git checkout crates/oqo-modules && rm -rf crates/oqo-mod-foo` (and drop its line from `crates/oqo-modules/Cargo.toml`).
 
 ## Assumptions
+- The registry is a new crate `oqo-modules` (a `static` slice), not inside `oqo`: the harness and the app both need it, and a new module touches only this crate. The app's `DEFAULT_MODULE` stays `saw` (the replay fixtures are SAW-specific); `--module <id>` selects others for `run`/`replay`. No in-app cycling key (M7 has the picker).
+- The harness is its own crate (`oqo-harness`) and depends on `oqo` (lib) so the PNGs are the app's real screen (`ui::build`), not a lookalike.
+- The RT check uses a **counting allocator** (`oqo_harness::alloc::CountingAlloc`, same rule as `assert_no_alloc`: allocation *or free* counts) rather than `assert_no_alloc` itself, because `assert_no_alloc` aborts the process, so a broken module could not fail a test with a message. The check detects when the allocator is not installed in the binary and fails loudly. The app/engine keep `assert_no_alloc` on the real callback.
+- "Params audible" = sweep (5 points; every choice for stepped; 4 for cyclic) on two notes (degree 3 and 12), other params at default, and compare level, spectral centroid (steady and attack), envelope shape, beating, autocorrelation pitch, pitch wander, stereo width against fixed thresholds. A param only audible in a context the harness doesn't play will read as dead (doc says so: widen range or tell the lead).
+- Chunk independence: three fixed no-op split patterns (every 61 frames; every frame around note onsets then every 211; fibonacci positions) compared with the unsplit render, tolerance 3% of peak (see SAW finding 1). Splits are forced with `Command::Action(Release)` on the instrument slot, which the host currently ignores.
+- CPU budget 3% of one core per voice at 48 kHz (best of 3, wall clock, all `default_voices` sounding); SAW is at 0.2%. Wall-clock timing can be noisy on a loaded machine, but the margin is >10x for real modules.
+- The template is a real workspace crate (`oqo-mod-template`, id `template`, not registered) so it can never rot: a test runs the harness on it and checks the tokens the scaffold script replaces.
+- Names: 2-16 lowercase letters/digits (id = crate suffix = `--module` value).
+- Warnings (`warn`) don't fail `just check` (>8 params; view ignores telemetry). The template itself must have none.
+
+## Contract changes
+1. **`EnvPolicy::Own` is now implemented by the engine** (the contract §6 had it, M1 ignored it): no host ADSR, `ctx.env` = 1, the voice lives until it returns `VoiceStatus::Done`. The ENV page is still shown by the session (M3's job to hide it for `Own`).
+2. Amendment 5 interpreted as above (fixed split patterns + relative tolerance, not bit-exact).
+3. Harness-only convention, worth folding into docs/modules.md when M4 lands: when the engine starts delivering `Action`s to modules, the harness's split no-ops (Release without Press) will reach them; a module must ignore a Release it never saw a Press for.
+4. `ModuleEntry` unchanged; the registry is the list of `&ModuleEntry` the contract §2 anticipated.
+
+## Ideas not built (for the lead to triage)
+- Harness for the other kinds as they arrive (M4-M6): the check list in `run()` is the place; `rig.rs` is voiced-specific.
+- A `rtsan`-style check for locks/syscalls in `process` (still open in the verify skill).
+- `just module` could diff PNGs between runs to flag unintended view changes.
+- Per-module harness overrides (e.g. "this param needs a held 3 s note") if a real module needs them; none does yet.
 
 ## Contract changes
 

@@ -22,6 +22,7 @@ const OWN_GOOD: u8 = 10;
 const VIEW_PANIC: u8 = 11;
 const VIEW_BLANK: u8 = 12;
 const VIEW_STATIC: u8 = 13;
+const DENORMAL: u8 = 14;
 
 static PARAMS: [ParamDesc; 2] = [
     ParamDesc::continuous("tone", "TONE", 200.0, 8000.0, Curve::Exp, Unit::Hz, 2000.0),
@@ -101,6 +102,9 @@ impl<const F: u8> Voice for V<F> {
             let mut y = self.lp * gain;
             if F == NAN && tone > 6000.0 {
                 y = (tone - 6000.0).ln() * 0.0 + (-1.0f32).sqrt(); // sqrt of a negative
+            }
+            if F == DENORMAL {
+                y = f32::MIN_POSITIVE * 0.25; // a subnormal left over from a decaying feedback path
             }
             if F == HOG {
                 let mut acc = y;
@@ -188,6 +192,10 @@ fn entry<const F: u8>(d: &'static ModuleDesc) -> &'static ModuleEntry {
 }
 
 fn bites(c: Check, word: &str) {
+    println!(
+        "[{}] {:?}: {}\n    -> {}",
+        c.name, c.status, c.summary, c.fix
+    );
     assert_eq!(c.status, Status::Fail, "{c:?}");
     let text = format!("{} {}", c.summary, c.fix).to_lowercase();
     assert!(
@@ -208,6 +216,11 @@ fn the_control_module_passes_everything() {
 #[test]
 fn nan_is_caught() {
     bites(checks::output(entry::<NAN>(&HOST_DESC)), "nan");
+}
+
+#[test]
+fn denormals_are_caught() {
+    bites(checks::output(entry::<DENORMAL>(&HOST_DESC)), "denormal");
 }
 
 #[test]
