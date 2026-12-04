@@ -1,6 +1,6 @@
 # Gesture lab
 
-> **Status:** built and verified headless; waiting on Ed's hands (mapping + N verdict). **Branch:** gesture-lab
+> **Status:** done (Ed played it; verdict below). **Branch:** gesture-lab
 
 ## Goal
 The Phase 1 "hello world": one fullscreen app that plays a synth from the
@@ -162,3 +162,48 @@ Keys: `1`-`5` mapping, `Tab` cycles rollover test → pressure readout → play,
 - oqo-io: only added `LogWriter::flush`. Proposal for the lead: none needed for variant switches (derived from keys); consider documenting that logs store raw pressure.
 
 ## Decisions / feedback
+
+Ed played all five ("they are all pretty fun!"):
+
+- **Mapping: absolute strips (4) preferred over relative strips (1)**, which
+  surprised him. Finger count (3) also worked very well apart from the
+  3-finger system gesture. Wildcard (5) was fun, but pressure was unusable.
+- **N = 4** (follows from absolute strips; lead's reading, Ed can override).
+  Finger count (N=6) stays a candidate if 3-finger system gestures can be
+  disabled for the app.
+- **Pressure is not a reliable modulator.** Couldn't get it below ~20 raw;
+  max ~4000 with a hard push; 0–1000 is the comfortable range. Keep it as an
+  optional modifier at most.
+- **Haptics work well**, but a click per step is distracting (maybe fine on
+  headphones). Idea: one click when a finger is about to cross into another
+  lane, instead of value ticks.
+- **System still intercepts:** 3-finger swipe up (Mission Control), 4-finger
+  pinch in/out, swipe in from the right edge (Notification Center widgets),
+  cmd-tab. Want these disabled for oqo only, without changing system settings.
+- **Windowing:** default to windowed for now so the Pi terminal stays
+  reachable. Esc should release the trackpad/cursor back to the system rather
+  than quit.
+- **Keyboard rollover:** never more than 6 keys at once; also real ghosting
+  on some shapes (rollover report below). Workable if chords come from
+  sequencing modules rather than many held keys.
+
+```
+ok      left hand home row
+ok      right hand home row
+DROPPED both hands home row: missing [L, Semicolon] (got 6 of 8)
+DROPPED adjacent rows, left (QWER+ASDF): missing [S, D] (got 6 of 8)
+DROPPED adjacent rows, right (UIOP+JKL;): missing [J, K, L, Semicolon] (got 4 of 8)
+DROPPED three rows block (WER SDF XCV): missing [S, V] (got 7 of 9)
+ok      column stack QAZ
+ok      diagonal ZSE
+ok      bottom row left (ZXCV)
+ok      number row (1234)
+ok      mixed hands scatter (A E K O)
+ok      both hands, 3+3 spread
+ok      space + left 3 (A S D)
+ok      space + both hands (A D J L)
+ok      shift + 3 (A S D)
+ok      cmd + option + 2 (A S)
+ok      ctrl + shift + 3 (J K L)
+DROPPED fn + 3 (A S D): missing [Fn, A] (got 2 of 4)   (fn+A triggered a system shortcut)
+```
