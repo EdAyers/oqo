@@ -5,8 +5,8 @@ their track file and the lead copies them here on merge.
 
 ## Phase 2: engine + module contract (milestones in roadmap)
 
-- [ ] M0: module contract on paper (`docs/modules.md`), fit-tested against 5 modules (`module-contract` track).
-- [ ] M1: engine skeleton + first module on the real host (absorbs the Phase 1 polish items below).
+- [x] M0: module contract v1 (`docs/modules.md`, `crates/oqo-module`), fit-tested against 8 modules; Ed accepted all recommendations.
+- [ ] M1: engine skeleton + first module on the real host (absorbs the Phase 1 polish items below) (`engine` track).
 - [ ] M2: module authoring workflow (`just new-module`, harness, doc).
 - [ ] M3: envelope page + voice modes.
 - [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).

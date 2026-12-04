@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 1 done (absolute strips, N = 4). Phase 2 planned (M0–M7); next: M0, module contract on paper (`module-contract` track).
+> **Status:** Phase 2 in progress. M0 done (module contract v1 in `docs/modules.md`); next: M1, engine skeleton (`engine` track).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -51,8 +51,11 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
   Linnstrument/Push), not a fake piano.
 - **Global scale lock.** Set the key/scale once; every module follows it.
 - **Chord mode.** Same grid, each key emits a diatonic chord; modifiers add
-  7th / sus / inversion. todo: are these modes sequencers? can they be chained with sequencers?
-- Modifiers (shift / ctrl / opt) are layers. cmd is reserved for app-level things.
+  7th / sus / inversion. Chord mode is a sequencer, chained into the next
+  one (e.g. chord → arp) **(decided, M0)**.
+- **Modifiers (decided, M0):** shift = settings layer only; ctrl / opt are
+  note modifiers (chord 7th / sus / inversion etc.); cmd is app-level.
+  ←/→ cycle pages, shift+←/→ reach the host pages.
 - **The built-in keyboard holds at most 6 keys** and ghosts on some shapes
   (both home rows, adjacent-row blocks; see `plans/gesture-lab.md`). Design
   for ≤ 6 held keys; big chords come from chord/sequencer modules.
@@ -99,7 +102,7 @@ Wildcard: the lid-angle sensor on recent MacBooks as a continuous controller.
 Every track has the same shape:
 
 ```
-keys → sequencer → instrument → effects → track
+keys → sequencer → sequencer → instrument → effects → track
 ```
 
 module kinds: **sequencer, instrument, effect**, and possibly **lfo/modulation**.
@@ -107,6 +110,8 @@ module kinds: **sequencer, instrument, effect**, and possibly **lfo/modulation**
 - **Sequencers transform note events.** Input is what you play, output is
   notes. Scale lock, chord mode, arp, Endless-style step entry, Grids,
   Euclid and Marbles-style randomness all fit this one shape.
+- **Two fixed sequencer slots per track (decided, M0):** a "shape" one
+  (chord) then a "play" one (arp).
 - **Instruments** turn notes into audio (synths, samplers, drum kits).
 - **Effects** process audio.
 - **lfo** modulation of parameters (see section below, might not be needed)
@@ -204,6 +209,12 @@ and is the same machinery as the feedback key (Phase 4).
 ### Module contract (decided in principle)
 
 A module = **DSP + N params + optional action + visualisation + presets**.
+
+**v1 contract: [`docs/modules.md`](../docs/modules.md)** (accepted by Ed,
+M0), types in `crates/oqo-module`. Notable outcomes of the fit test: cyclic
+and many-choice params use relative strip motion (absolute elsewhere); drum
+kits declare a pad layout; decay lives on the ENV page; delay time is stepped
+divisions + fine; per-track seeds keep randomness replayable.
 
 Shape (decided, Phase 2 brainstorm; details in `docs/modules.md` once M0 lands):
 
@@ -324,7 +335,7 @@ Engine ⇄ control is a message protocol (commands in, telemetry out) over
 `rtrb` in one process; splitting into two processes later is a transport
 change. Each milestone ends with something Ed plays (except M0, a doc review).
 
-- **M0 — Contract on paper.** `docs/modules.md`: kinds, typed params, pages,
+- **M0 — Contract on paper. ✅** `docs/modules.md`: kinds, typed params, pages,
   host envelope + voices, note representation, modulation model, telemetry,
   action, presets, swap rules. Fit-tested by sketching 5 very different
   modules against it (simple synth, Plaits, drum kit, arp, delay, an
