@@ -1,0 +1,16 @@
+[package]
+name = "oqo-harness"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+oqo = { path = "../oqo" }
+oqo-engine = { path = "../oqo-engine" }
+oqo-gfx = { path = "../oqo-gfx" }
+oqo-module = { path = "../oqo-module" }
+oqo-modules = { path = "../oqo-modules" }
+wgpu = "24"

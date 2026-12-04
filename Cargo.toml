@@ -12,3 +12,9 @@ unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
+
+# The module harness measures CPU and renders seconds of audio per module inside
+# `just check`; unoptimised code makes that slow and its CPU numbers meaningless.
+# Debug assertions stay on (overflow checks catch module bugs).
+[profile.test]
+opt-level = 2

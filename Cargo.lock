@@ -1493,6 +1493,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-harness"
+version = "0.0.0"
+dependencies = [
+ "oqo",
+ "oqo-engine",
+ "oqo-gfx",
+ "oqo-module",
+ "oqo-modules",
+ "wgpu",
+]
+
+[[package]]
 name = "oqo-io"
 version = "0.0.0"
 dependencies = [
