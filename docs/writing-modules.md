@@ -4,9 +4,10 @@ Task-oriented. You know Rust, not oqo. The contract is
 [`modules.md`](modules.md) (read §3 params and §6 voices if something here is
 unclear); you do **not** need to read the engine.
 
-Today only **voiced instruments** (a `Voice`: one note's DSP, the host does
-polyphony and the envelope) run in the host and the harness. Sequencers, raw
-instruments, effects and modulators arrive with M4–M6; their traits already
+Today **voiced instruments** (a `Voice`: one note's DSP, the host does
+polyphony and the envelope) and **sequencers** (notes in, notes out: chord
+mode, arp; [section 7](#7-sequencers)) run in the host and the harness. Raw
+instruments, effects and modulators arrive with M5–M6; their traits already
 exist in `crates/oqo-module/src/module.rs`.
 
 ## The loop
@@ -17,6 +18,10 @@ just module pluck         # harness report: numbers, PNGs, a WAV to listen to
 just run --module pluck   # play it (Z/A/Q rows = keys, trackpad strips = params)
 just check                # the gate; runs the harness for every registered module
 ```
+
+For a sequencer: `just new-module echo --kind sequencer`, then
+`just run --shape echo` (or `--play echo`; `--shape chord --play arp` chains
+two). Everything below is about instruments until section 7.
 
 Names: lowercase letters/digits, 2-16 chars. The name is the module's id
 (`ModuleDesc::id`) for `just module`, `--module` and saved projects.
@@ -195,6 +200,126 @@ checklist.
 5. Try presets/defaults: pick defaults that sound good on a held chord.
 6. `just check`; commit `feat(mod-<name>): ...` (scope `mod-<name>`, as AGENTS.md).
 7. Notes for Ed: a `just run --module <name>` line and 3-5 things to judge.
+
+## 7. Sequencers
+
+A sequencer sits between the keys and the instrument: `keys > shape > play >
+instrument`. Two fixed slots per track, each empty (pass-through) or one module;
+`--shape <id>` / `--play <id>` fill them for now (the picker is M7). Chord mode
+(`crates/oqo-mod-chord`, a transformer that holds notes across blocks) and the
+arp (`crates/oqo-mod-arp`, steps on the clock) are the two reference modules;
+`crates/oqo-mod-template-seq` is the scaffold. Read `seq.rs` of both before writing
+a third: together they use every part of the trait.
+
+```rust
+fn process(&mut self, ctx: &ProcessCtx, params: &ParamBlock, notes: &[NoteEvent],
+           actions: &[ActionEvent], out: &mut EventSink, tel: &mut Telemetry)
+fn reset(&mut self)
+```
+
+**Files** (`just new-module x --kind sequencer`): `desc.rs` (params, pages, optional
+action, telemetry names; `Kind::Sequencer`), `seq.rs` (the `Sequencer`, and the
+`View` in the template), `lib.rs` (`ENTRY`, `create`, `p::NAME` indices).
+Params, pages, strips and the view work exactly as in sections 2 and 4; the host
+page order for a track is: instrument pages, ENV, shape pages, play pages (left/right
+arrows), and SONG (tempo, key, scale) under shift+arrows.
+
+### What `process` gets
+
+- `ctx.frames` (1..=64: any length, and the host cuts blocks at every command, so the
+  cut points move), `ctx.sample_rate`, `ctx.scale` (the global `Scale`;
+  `ctx.scale.len()` = degrees per octave: 7 in C minor, 5 in a pentatonic).
+- `ctx.transport`: `sample_pos` (absolute sample of frame 0), `beat` (quarter notes at
+  frame 0), `tempo_bpm`, `frames_per_beat(sr)`, and
+  `frame_of_beat(beat, sr)` = the (fractional) frame at which the clock reaches that beat.
+  The clock is one master: exact whatever the callback size, and re-anchored on tempo
+  changes, so a step list stays on the grid through a tempo change. Never keep your own tempo.
+- `notes`: the events that reached this slot in this sub-block, in time order
+  (from the keys, or from the previous slot). `NoteEvent { offset, msg }`, `offset` in
+  `0..frames`. `NoteMsg::On { id, degree, chroma, velocity, mods }` / `Off { id }` /
+  `Bend`. `mods` has ctrl/opt (never shift: that is the settings layer): chord mode reads
+  them as a momentary 7th (ctrl) and sus4 (opt). Degrees are relative to the scale root:
+  `degree + 2` is "a third up" in any 7-note scale, and the host resolves pitch later.
+- `actions`: the click (Space for now): `Press` and `Release`. A `Release` you never saw
+  a `Press` for must be ignored (the harness sends such releases to move block cuts).
+- `params`: plain values (stepped = index), smoothed by the host; they land within
+  64 frames. Read slow settings (a stepped pattern, a gate length) once per call.
+- `out: &mut EventSink`: fixed capacity (64 events per sub-block). `out.push(event)`
+  returns false and counts a drop when full (the harness fails a module that drops).
+  Events may go out in any order; the host sorts them by offset (stable) before the next
+  slot or the instrument, so an `Off` pushed before an `On` at one offset stays first.
+- `tel`: up to 64 `f32` words, latest wins; counters wrap at 2^24 (compare with `!=`).
+
+### The rules a sequencer lives by
+
+1. **Every `On` you send gets exactly one `Off` with the same id**, including when its
+   input `Off` arrives, when your gate ends, when a strum is cut short (a note that never
+   started needs no `Off`: cancel it), and when the slot's input stops. Ids: `id.child(i)`
+   (i < 16) for notes derived from an input note (a chord's 3 notes, a harmony), or a
+   counter in your own id space (`(1 << 40) | n`) for notes you generate. Never reuse a live id.
+2. **Time comes from the transport, not from counting.** A grid-locked step is at
+   `f = ceil(ctx.transport.frame_of_beat(k * len, sr) - 1e-6)` for every `k` whose `f`
+   falls in `0..frames` (the epsilon keeps a step that lands exactly on a sample from
+   flipping when blocks are cut elsewhere). An event later than this block (a gate end, a
+   strummed note) is kept in your own state as an *absolute sample* and emitted in the block
+   that contains it, with `offset = due - ctx.transport.sample_pos`.
+3. **Interleave inputs and steps in time order.** A key at offset 30 must not change a
+   step at offset 10 of the same block: walk the steps, and before each one apply the input
+   events with `offset <= f` (the arp does this; `ArpSeq::process`). Otherwise the notes depend
+   on where the host cut the block and `chunks` fails.
+4. **No allocation, locks, logging, clock or global state in `process`/`reset`.** Fixed-size
+   arrays in the struct (chord: 16 held keys, 32 pending strum notes), allocate in `create`.
+   Insertion-sort in place instead of `Vec::sort`.
+5. **Randomness from the seed**: `InitCtx.seed` is per track (and per slot); keep an RNG in
+   your struct, draw once per *musical* event (a step), never per call.
+6. **Free-running generators** (the tombola) ignore `notes` except as a pool. They still
+   emit on the clock if QUANT (default 1/16) is on; physics runs in samples
+   (`ctx.frames` per call), never per call. The harness' `grid` check fails notes that are
+   neither near a key-down nor on the beat grid *at default params*, which is why the
+   quantised default matters; other params that free the clock only warn.
+7. Held-note tables are bounded: when full, ignore the extra key (an `On` you never sent
+   needs no `Off`), never grow a Vec.
+
+### Writing the tombola from this
+
+`SPIN GRAVITY BOUNCE BALLS | GRAVDIR GATE QUANT HOLD`, action SHAKE (modules.md §13.8):
+the pool is the set of held input notes (add on `On`, drop on `Off`, or keep with HOLD);
+each ball is a point in a rotating drum integrated over `ctx.frames / sample_rate` seconds
+per call from `ctx.params` (cyclic GRAVDIR: `params.get(p::GRAVDIR)` degrees), a wall hit
+becomes `On` (velocity = impact speed, degree = the ball's pool note, `id = (1<<40)|hits`)
+and a pending `Off` `gate` later. With QUANT on, a hit waits in a pending ring until the next
+`ceil(frame_of_beat(k * len) - 1e-6)` point (so it is on the grid and the
+`chunks`/`grid` checks hold). SHAKE (`Press` only) kicks every ball with a seeded impulse. Telemetry
+words: drum angle, a hit counter, ball x/y (view interpolates on `ctx.time`).
+
+### What the harness checks for a sequencer (`just module <id>`)
+
+The module runs in slot 0 (and slot 1) of the real host in front of a silent stand-in
+instrument (and the saw for audio checks), with six scripted scenarios: a held key, a chord,
+rapid taps, ctrl/opt keys, action clicks, and a tempo change (120 > 150 > 97 BPM)
+while a key is held. The notes that reach the instrument are read from the engine's tap.
+
+| check | fails when | typical fix |
+|---|---|---|
+| `descriptor` | `validate()` fails (names > 7 chars, ...) | read the message |
+| `balanced` | an `On` with no `Off` (stuck), an `Off` for a note never started, an id started twice, notes still starting 2 s after the last key/click, > 64 events in a block (dropped), no notes at all. Runs at default, all params 0 / 1 / 0.5, slots 0 and 1 | rule 1; cancel pending notes on `Off` |
+| `grid` | at default params, a note starts neither within 150 ms of a key-down (a strum) nor on the beat grid (1/1 to 1/16 of a beat and triplets, within 1.5 samples) through the tempo change. Off-grid at other param values is a warning | rule 2; fire from `frame_of_beat` |
+| `params` | a param changes no note (time, pitch, velocity, id) at any value in any scenario | wire it in, or make the scenario reach it |
+| `chunks` | the notes differ in time or content when the callback is 1 / 333 / 4096 / 64 / 1000 frames or the host is forced to split sub-blocks every 97 or 331 frames | rules 2 and 3 |
+| `determinism` | two fresh instances with the same seed and input play different notes | rule 5; no statics |
+| `realtime` | any allocation or free during `process`/`reset` | rule 4 |
+| `cpu` | more than 1% of a core on top of the instrument | look for quadratic loops |
+| `view` | panics at a canvas size, draws nothing, or looks identical idle and playing | as for instruments |
+
+Artifacts in `scratch/modules/<id>/`: `view-silent.png`, `view-playing.png`,
+`view-params-high.png`, `view-released.png` (the real app screen with your module's page,
+the saw after it, headless; open them), and `demo.wav` (chord, taps, modifiers through the
+saw at defaults, then every param at 0.7: for Ed's ears).
+
+For replay: `oqo synth x.jsonl --seq` writes the chord > arp session, and
+`oqo replay x.jsonl --shape chord --play arp --wav out.wav --png-dir frames` plays it
+headless; `Replay.tap` (see `crates/oqo/tests/sequencers.rs`) is every note the instrument got,
+with its sample, for asserting that notes land on the beat.
 
 ## Gotchas
 

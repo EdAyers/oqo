@@ -519,48 +519,59 @@ fn tempo_at(s: &Script, t: u64) -> f64 {
         .map_or(120.0, |p| p.1 as f64)
 }
 
+/// Counts of the notes one run explains: `(by a key, on the grid)`; `Err` describes the first stray note.
+fn explain(script: &Script, tap: &[(u64, NoteMsg)]) -> Result<(usize, usize), String> {
+    let downs: Vec<u64> = script.keys.iter().map(|k| frame(k.on)).collect();
+    let window = frame(KEY_WINDOW_S);
+    let (mut by_key, mut on_grid) = (0, 0);
+    for (t, _) in ons(tap) {
+        if downs.iter().any(|&d| t >= d && t - d <= window) {
+            by_key += 1;
+            continue;
+        }
+        let beat = beat_at(script, t);
+        let fpb = SR as f64 * 60.0 / tempo_at(script, t);
+        let best = GRIDS
+            .iter()
+            .map(|g| ((beat * g - (beat * g).round()).abs() / g * fpb, *g))
+            .fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a });
+        if best.0 <= GRID_TOL_SAMPLES {
+            on_grid += 1;
+        } else {
+            return Err(format!(
+                "a note starts at {} (beat {beat:.4}, {:.0} BPM), {:.1} samples from the nearest grid \
+                 point (1/{} of a beat) and more than {:.0} ms after any key-down",
+                secs(t),
+                tempo_at(script, t),
+                best.0,
+                best.1 as u32,
+                KEY_WINDOW_S * 1000.0
+            ));
+        }
+    }
+    Ok((by_key, on_grid))
+}
+
+/// Every note that no key just caused must sit on the clock. At the default params
+/// that is a failure; with other params it is a warning, because a param may
+/// legitimately free the clock (a tombola's QUANT = off).
 pub fn grid(entry: &'static ModuleEntry) -> Check {
-    let mut checked = 0;
-    let mut on_grid = 0;
-    let mut by_key = 0;
+    let (mut checked, mut on_grid, mut by_key) = (0, 0, 0);
     for (name, script) in scenarios() {
-        for all in [None, Some(0.0), Some(1.0)] {
-            let cfg = Cfg { all, ..Cfg::new() };
-            let r = match run(entry, &script, &cfg) {
-                Ok(r) => r,
-                Err(e) => return fail_start("grid", e),
-            };
-            let downs: Vec<u64> = script.keys.iter().map(|k| frame(k.on)).collect();
-            let window = frame(KEY_WINDOW_S);
-            for (t, _) in ons(&r.tap) {
-                checked += 1;
-                if downs.iter().any(|&d| t >= d && t - d <= window) {
-                    by_key += 1;
-                    continue;
-                }
-                let beat = beat_at(&script, t);
-                let fpb = SR as f64 * 60.0 / tempo_at(&script, t);
-                let best = GRIDS
-                    .iter()
-                    .map(|g| ((beat * g - (beat * g).round()).abs() / g * fpb, *g))
-                    .fold((f64::MAX, 0.0), |a, b| if b.0 < a.0 { b } else { a });
-                if best.0 <= GRID_TOL_SAMPLES {
-                    on_grid += 1;
-                    continue;
-                }
+        let r = match run(entry, &script, &Cfg::new()) {
+            Ok(r) => r,
+            Err(e) => return fail_start("grid", e),
+        };
+        match explain(&script, &r.tap) {
+            Ok((k, g)) => {
+                by_key += k;
+                on_grid += g;
+                checked += k + g;
+            }
+            Err(e) => {
                 return Check::fail(
                     "grid",
-                    format!(
-                        "scenario {name}, params {}: a note starts at {} (beat {beat:.4}, {:.0} BPM), \
-                         {:.1} samples from the nearest grid point (1/{} of a beat) and more than {:.0} ms \
-                         after any key-down",
-                        all.map_or("default".to_string(), |n| format!("all at {n}")),
-                        secs(t),
-                        tempo_at(&script, t),
-                        best.0,
-                        best.1 as u32,
-                        KEY_WINDOW_S * 1000.0
-                    ),
+                    format!("scenario {name}, default params: {e}"),
                     "A note that no key just caused must sit on the clock: derive its time from \
                      `ctx.transport` (`frame_of_beat` for the grid point; fire at `ceil(x - 1e-6)`), \
                      not from a counter of samples or blocks, and not from your own tempo.",
@@ -571,13 +582,64 @@ pub fn grid(entry: &'static ModuleEntry) -> Check {
     if checked == 0 {
         return Check::fail("grid", "no notes to check", "The module emitted no notes.");
     }
-    Check::pass(
-        "grid",
-        format!(
-            "{checked} notes: {by_key} within {:.0} ms of a key-down, {on_grid} on the beat grid (<= {GRID_TOL_SAMPLES} samples) through tempo changes",
-            KEY_WINDOW_S * 1000.0
+    // the other params, one at a time over their range (and all at the extremes)
+    let sc = scenarios();
+    let mut stray = None;
+    let mut variants: Vec<(String, Cfg)> = vec![
+        (
+            "all params at 0".into(),
+            Cfg {
+                all: Some(0.0),
+                ..Cfg::new()
+            },
         ),
-    )
+        (
+            "all params at 1".into(),
+            Cfg {
+                all: Some(1.0),
+                ..Cfg::new()
+            },
+        ),
+    ];
+    for (i, p) in entry.desc.params.iter().enumerate() {
+        for pt in crate::checks::sweep_points(p) {
+            variants.push((
+                format!("{} at {pt}", p.name),
+                Cfg {
+                    one: Some((i, pt)),
+                    ..Cfg::new()
+                },
+            ));
+        }
+    }
+    'outer: for (label, cfg) in &variants {
+        for (name, script) in sc
+            .iter()
+            .filter(|(n, _)| ["single", "chord", "tempo"].contains(n))
+        {
+            if let Ok(r) = run(entry, script, cfg)
+                && let Err(e) = explain(script, &r.tap)
+            {
+                stray = Some(format!("scenario {name}, {label}: {e}"));
+                break 'outer;
+            }
+        }
+    }
+    let summary = format!(
+        "{checked} notes at default params: {by_key} within {:.0} ms of a key-down, {on_grid} on the beat grid (<= {GRID_TOL_SAMPLES} samples) through tempo changes",
+        KEY_WINDOW_S * 1000.0
+    );
+    if let Some(e) = stray {
+        return Check {
+            status: Status::Warn,
+            summary: format!("{summary}; but {e}"),
+            fix: "Fine if that param is meant to free the clock (a quantise switch set to off). \
+                  Otherwise a note is off the clock at some param value: see the rule above."
+                .into(),
+            ..Check::pass("grid", "")
+        };
+    }
+    Check::pass("grid", summary)
 }
 
 // ------------------------------------------------------------------ params
