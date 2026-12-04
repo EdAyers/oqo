@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0 done (module contract v1 in `docs/modules.md`); next: M1, engine skeleton (`engine` track).
+> **Status:** Phase 2 in progress. M0 (contract) and M1 (engine skeleton, `just run`) done; next: M2, module authoring workflow (`authoring` track).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -340,7 +340,7 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
   action, presets, swap rules. Fit-tested by sketching 5 very different
   modules against it (simple synth, Plaits, drum kit, arp, delay, an
   OP-1-style tombola).
-- **M1 — Engine skeleton.** The gesture-lab synth as the first module on the
+- **M1 — Engine skeleton. ✅** The gesture-lab synth as the first module on the
   real host: absolute strips, generic param screen, record/replay → WAV +
   PNG. Includes the Phase 1 polish (windowed, Esc releases the trackpad).
 - **M2 — Module authoring workflow.** `just new-module <name>`, an automatic

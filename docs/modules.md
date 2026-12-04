@@ -454,6 +454,33 @@ shared mutable memory between modules and host. A WASM host would implement
 traits are Rust-first because M1–M2 must be fast to write; the data layout is
 what we freeze.
 
+# Amendments from M1 (engine skeleton)
+
+Found while implementing the host (`crates/oqo-engine`); these override the
+sections above where they disagree. Source: `plans/engine.md`.
+
+1. **Building the view:** `ModuleEntry` has `view: fn() -> Box<dyn View>`.
+2. **Host telemetry:** `ViewCtx.host: &HostTelemetry` (`block, beat,
+   tempo_bpm, held, voices: [VoiceTel; MAX_TEL_VOICES], meter`), with
+   `VoiceTel { active, pitch, env, released }`.
+3. **Telemetry hygiene (§8):** per-voice telemetry words go stale when a
+   voice ends; the host zeroes a module's telemetry only when all voices are
+   idle. Views must check `host.voices[i].active` before trusting per-voice
+   words.
+4. **Timing (§10), stricter:** the engine splits sub-blocks at every command
+   time, so `SetParam` lands on its own sample too. Rendering is on a global
+   64-frame grid, so output doesn't depend on callback size; a command stamped
+   inside the ≤63-frame look-ahead lands late, never early.
+   `Command::set_at` re-stamps timed commands (replay).
+5. **Smoothing:** per sub-block `1 - e^(-n/τ)`, then linear within the
+   sub-block (voices see piecewise-linear param curves). Module chunk
+   independence tests must split at fixed positions, not arbitrary ones.
+6. `Voice::start` gets a `VoiceCtx` with `frames = 0`; params/pitch/env valid.
+7. **`Swap` must not free on the audio thread** (`assert_no_alloc` aborts on
+   frees). For M6: params travel inside the module box or a fixed array, and
+   old module + any heap data go back via `Reply::Retired`.
+8. `Unit` may gain `Q` (it's `#[non_exhaustive]`).
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless

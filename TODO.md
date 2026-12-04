@@ -6,8 +6,8 @@ their track file and the lead copies them here on merge.
 ## Phase 2: engine + module contract (milestones in roadmap)
 
 - [x] M0: module contract v1 (`docs/modules.md`, `crates/oqo-module`), fit-tested against 8 modules; Ed accepted all recommendations.
-- [ ] M1: engine skeleton + first module on the real host (absorbs the Phase 1 polish items below) (`engine` track).
-- [ ] M2: module authoring workflow (`just new-module`, harness, doc).
+- [x] M1: engine skeleton (`just run`): SAW module on the real host, windowed, Esc toggles capture, replay → WAV + PNG; latency unchanged (~2.3ms).
+- [ ] M2: module authoring workflow (`just new-module`, harness, doc) (`authoring` track).
 - [ ] M3: envelope page + voice modes.
 - [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).
 - [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
@@ -17,8 +17,8 @@ their track file and the lead copies them here on merge.
 ## Phase 1 polish (from Ed playing the gesture lab)
 
 - [ ] Disable system gestures for oqo only (not system-wide): 3-finger swipe up (Mission Control), 4-finger pinch in/out, swipe in from the right edge (Notification Center), cmd-tab. Investigate kiosk `NSApplicationPresentationOptions`, an active event tap swallowing gesture events while focused (spike-input's `--grab`), others. Unblocks the finger-count mapping.
-- [ ] Default to windowed (not fullscreen) for now so the Pi terminal stays reachable.
-- [ ] Esc releases the trackpad/cursor back to the system (toggle) instead of quitting; quit on cmd-q.
+- [x] Default to windowed (not fullscreen) for now so the Pi terminal stays reachable (M1).
+- [x] Esc releases the trackpad/cursor back to the system (toggle) instead of quitting; quit on cmd-q (M1).
 - [ ] Haptics: try one click when a finger is about to cross into another lane, instead of a click per value step.
 - [ ] Pressure: if used at all, scale 0–1000 raw, optional modifier only.
 
@@ -34,6 +34,9 @@ their track file and the lead copies them here on merge.
 - [x] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format → `crates/oqo-io` (JSONL, v0).
 
 ## Tooling
+
+- [ ] `just verify-live`: run `oqo --selftest`, fail if key → CoreAudio p50 > 4 ms.
+- [ ] Page-turn feedback (transient tab flash) when switching pages.
 
 - [ ] Add `sccache` if per-worktree builds get slow.
 - [ ] Real-time safety check: `assert_no_alloc` in lab-audio; rtsan for locks/syscalls in Phase 2.
