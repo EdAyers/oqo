@@ -1455,6 +1455,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-module"
+version = "0.0.0"
+
+[[package]]
 name = "orbclient"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"

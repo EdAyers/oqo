@@ -1,0 +1,418 @@
+//! Module descriptor, the four kinds' traits, and the per-block contexts.
+//! Everything a `process` call sees is plain slices and `Copy` data.
+
+use crate::note::{EventSink, NoteEvent, NoteId, Scale};
+use crate::param::{MAX_NAME, ParamDesc, ParamKind};
+
+pub const MAX_BLOCK: usize = 64;
+pub const PAGE_PARAMS: usize = 4;
+pub const MAX_ENGINE_PAGES: usize = 3;
+pub const TELEMETRY_WORDS: usize = 64;
+
+// ---------------------------------------------------------------- descriptor
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EffectSlot {
+    Colour,
+    Space,
+    Glue,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Polarity {
+    Unipolar,
+    Bipolar,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EnvPolicy {
+    /// Host runs a per-voice ADSR, multiplies the voice output and shows the envelope page.
+    Host,
+    /// The engine has its own amplitude behaviour (Plaits LPG): no host ADSR, no envelope page.
+    Own,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VoiceSpec {
+    pub max_voices: u8,
+    pub default_voices: u8,
+    pub env: EnvPolicy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeyLayout {
+    /// Isomorphic scale grid: key right = +1 degree, row up = +3 degrees.
+    Isomorphic,
+    /// Contiguous pad grid: key N → degree N, left-to-right, bottom-to-top, no scale holes.
+    Pads { cols: u8, rows: u8 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Kind {
+    Sequencer,
+    /// Host-managed voices: author writes one [`Voice`].
+    Voiced {
+        spec: VoiceSpec,
+        keys: KeyLayout,
+    },
+    /// Raw note events in, audio out: drum kits, samplers.
+    Raw {
+        keys: KeyLayout,
+    },
+    Effect {
+        slot: EffectSlot,
+    },
+    Modulator {
+        polarity: Polarity,
+        sidechain: bool,
+    },
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PageDesc {
+    pub title: &'static str,
+    /// Indices into `ModuleDesc::params`, strip 1..=4 left to right (≤ 4).
+    pub params: &'static [u8],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ActionDesc {
+    pub name: &'static str,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct PresetDesc {
+    pub name: &'static str,
+    /// `(param id, PLAIN value)`; params not listed take their default.
+    pub values: &'static [(&'static str, f32)],
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ModuleDesc {
+    /// Stable id for saved projects.
+    pub id: &'static str,
+    pub name: &'static str,
+    pub kind: Kind,
+    pub params: &'static [ParamDesc],
+    pub pages: &'static [PageDesc],
+    pub action: Option<ActionDesc>,
+    pub presets: &'static [PresetDesc],
+    /// Names of the telemetry words in use (documentation + debug view).
+    pub telemetry: &'static [&'static str],
+}
+
+impl ModuleDesc {
+    /// Checks the declaration (run by the M2 harness for every module).
+    pub fn validate(&self) -> Result<(), String> {
+        let err = |m: String| Err(format!("{}: {m}", self.id));
+        if self.params.len() > MAX_ENGINE_PAGES * PAGE_PARAMS {
+            return err(format!(
+                "{} params > {}",
+                self.params.len(),
+                MAX_ENGINE_PAGES * PAGE_PARAMS
+            ));
+        }
+        if self.pages.len() > MAX_ENGINE_PAGES {
+            return err("too many pages".into());
+        }
+        if self.telemetry.len() > TELEMETRY_WORDS {
+            return err("telemetry too large".into());
+        }
+        let mut shown = vec![false; self.params.len()];
+        for (i, p) in self.params.iter().enumerate() {
+            if p.name.chars().count() > MAX_NAME || p.name.is_empty() {
+                return err(format!("name {:?} not 1..={MAX_NAME} chars", p.name));
+            }
+            if self.params[..i].iter().any(|q| q.id == p.id) {
+                return err(format!("duplicate param id {}", p.id));
+            }
+            let ok = match p.kind {
+                ParamKind::Continuous { min, max, .. } => {
+                    min < max && (min..=max).contains(&p.default)
+                }
+                ParamKind::Bipolar { range, .. } => range > 0.0 && p.default.abs() <= range,
+                ParamKind::Cyclic { period } => period > 0.0 && (0.0..period).contains(&p.default),
+                ParamKind::Stepped { labels } => {
+                    labels.len() >= 2
+                        && (p.default as usize) < labels.len()
+                        && p.default.fract() == 0.0
+                }
+            };
+            if !ok {
+                return err(format!("bad range/default on {}", p.id));
+            }
+        }
+        for pg in self.pages {
+            if pg.params.is_empty() || pg.params.len() > PAGE_PARAMS {
+                return err(format!("page {} must hold 1..=4 params", pg.title));
+            }
+            for &i in pg.params {
+                match shown.get_mut(i as usize) {
+                    Some(s) if !*s => *s = true,
+                    Some(_) => return err(format!("param {i} on two pages")),
+                    None => return err(format!("page {} names missing param {i}", pg.title)),
+                }
+            }
+        }
+        if let Some(i) = shown.iter().position(|s| !s) {
+            return err(format!(
+                "param {} is on no page (unreachable)",
+                self.params[i].id
+            ));
+        }
+        for pr in self.presets {
+            for (id, _) in pr.values {
+                if !self.params.iter().any(|p| p.id == *id) {
+                    return err(format!("preset {} names unknown param {id}", pr.name));
+                }
+            }
+        }
+        if let Kind::Voiced { spec, .. } = self.kind
+            && (spec.default_voices == 0 || spec.default_voices > spec.max_voices)
+        {
+            return err("bad voice counts".into());
+        }
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- contexts
+
+pub struct InitCtx {
+    pub sample_rate: f32,
+    /// Per-track seed from the project document: all randomness derives from
+    /// it, so replays and offline renders are deterministic.
+    pub seed: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Transport {
+    /// Absolute sample index of the first frame of this sub-block.
+    pub sample_pos: u64,
+    /// Beat position (quarter notes) of the first frame.
+    pub beat: f64,
+    pub tempo_bpm: f32,
+    pub playing: bool,
+    pub beats_per_bar: u8,
+}
+
+impl Transport {
+    pub fn frames_per_beat(&self, sample_rate: f32) -> f64 {
+        60.0 / self.tempo_bpm as f64 * sample_rate as f64
+    }
+}
+
+/// Valid for one sub-block (`frames ≤ MAX_BLOCK`; any length, not a power of two).
+pub struct ProcessCtx<'a> {
+    pub frames: usize,
+    pub sample_rate: f32,
+    pub transport: &'a Transport,
+    pub scale: &'a Scale,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Ramp {
+    pub from: f32,
+    pub to: f32,
+}
+
+impl Ramp {
+    pub fn at(self, i: usize, n: usize) -> f32 {
+        self.from + (self.to - self.from) * (i as f32 + 1.0) / n.max(1) as f32
+    }
+}
+
+/// Final PLAIN values (modulation added, smoothed, mapped) for this sub-block.
+/// `from` is last sub-block's value, so modules can ramp without zipper noise.
+pub struct ParamBlock<'a> {
+    pub values: &'a [Ramp],
+}
+
+impl ParamBlock<'_> {
+    pub fn get(&self, i: usize) -> f32 {
+        self.values[i].to
+    }
+    pub fn ramp(&self, i: usize) -> Ramp {
+        self.values[i]
+    }
+    /// For stepped params.
+    pub fn index(&self, i: usize) -> usize {
+        self.values[i].to as usize
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActionPhase {
+    Press,
+    Release,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ActionEvent {
+    pub offset: u32,
+    pub phase: ActionPhase,
+}
+
+pub struct Stereo<'a> {
+    pub l: &'a mut [f32],
+    pub r: &'a mut [f32],
+}
+
+/// Latest-value snapshot, written by the DSP half once per sub-block, read by the view.
+/// Counters wrap at 2^24 (f32-exact): compare with `!=`, never `>`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Telemetry {
+    pub words: [f32; TELEMETRY_WORDS],
+}
+
+impl Default for Telemetry {
+    fn default() -> Self {
+        Self {
+            words: [0.0; TELEMETRY_WORDS],
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the kinds
+
+/// notes → notes. Free-running generators (tombola) simply ignore `notes`.
+pub trait Sequencer: Send {
+    fn process(
+        &mut self,
+        ctx: &ProcessCtx,
+        params: &ParamBlock,
+        notes: &[NoteEvent],
+        actions: &[ActionEvent],
+        out: &mut EventSink,
+        tel: &mut Telemetry,
+    );
+    /// Forget everything (transport stop, swap). Real-time safe.
+    fn reset(&mut self);
+}
+
+/// What the host tells a voice when it starts.
+#[derive(Clone, Copy, Debug)]
+pub struct VoiceStart {
+    pub id: NoteId,
+    pub degree: i16,
+    pub velocity: f32,
+    /// False for a legato note: the pitch moves, do not reset phases/envelopes.
+    pub retrigger: bool,
+}
+
+pub struct VoiceCtx<'a> {
+    pub frames: usize,
+    pub sample_rate: f32,
+    pub params: &'a ParamBlock<'a>,
+    /// Fractional MIDI note incl. glide and bend, ramped over the sub-block.
+    pub pitch: Ramp,
+    pub gate: bool,
+    /// Host envelope 0..=1 (under `EnvPolicy::Own`: always 1.0).
+    pub env: Ramp,
+    pub velocity: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VoiceStatus {
+    Active,
+    /// Voice is silent: host may reuse it (required under `EnvPolicy::Own`;
+    /// under `Host` the host frees it when its envelope ends).
+    Done,
+}
+
+/// One running copy of the instrument's DSP. Output is ADDED to `out`; under
+/// `EnvPolicy::Host` the host multiplies by the envelope afterwards.
+pub trait Voice: Send {
+    fn start(&mut self, note: &VoiceStart, ctx: &VoiceCtx);
+    fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> VoiceStatus;
+    fn reset(&mut self);
+}
+
+/// Raw note events → audio (drum kits, samplers). Host does no voice handling.
+pub trait RawInstrument: Send {
+    fn process(
+        &mut self,
+        ctx: &ProcessCtx,
+        params: &ParamBlock,
+        notes: &[NoteEvent],
+        actions: &[ActionEvent],
+        out: &mut Stereo,
+        tel: &mut Telemetry,
+    );
+    fn reset(&mut self);
+}
+
+/// audio → audio, in place. Dry/wet is the module's own business.
+pub trait Effect: Send {
+    fn process(
+        &mut self,
+        ctx: &ProcessCtx,
+        params: &ParamBlock,
+        actions: &[ActionEvent],
+        io: &mut Stereo,
+        tel: &mut Telemetry,
+    );
+    fn reset(&mut self);
+}
+
+/// → one control value per sub-block (`-1..=1` or `0..=1` per its polarity).
+pub trait Modulator: Send {
+    fn process(
+        &mut self,
+        ctx: &ProcessCtx,
+        params: &ParamBlock,
+        notes: &[NoteEvent],
+        sidechain: Option<&Stereo>,
+        actions: &[ActionEvent],
+        tel: &mut Telemetry,
+    ) -> f32;
+    fn reset(&mut self);
+}
+
+/// What `create` returns. Built on the control thread (allocation allowed),
+/// moved to the engine through the command ring.
+#[non_exhaustive]
+pub enum ModuleInstance {
+    Sequencer(Box<dyn Sequencer>),
+    /// `max_voices` voices, allocated up front.
+    Voiced(Vec<Box<dyn Voice>>),
+    Raw(Box<dyn RawInstrument>),
+    Effect(Box<dyn Effect>),
+    Modulator(Box<dyn Modulator>),
+}
+
+pub struct ModuleEntry {
+    pub desc: &'static ModuleDesc,
+    pub create: fn(&InitCtx) -> ModuleInstance,
+}
+
+// ---------------------------------------------------------------- the view half
+
+/// Character-grid canvas (maps onto `lab_gfxscene` cells + braille dots).
+/// One colour per mode, so everything is intensity `0..=1`.
+pub trait Canvas {
+    fn size(&self) -> (usize, usize);
+    fn text(&mut self, col: usize, row: usize, s: &str, level: f32);
+    /// Sub-cell dot (braille: 2×4 dots per cell).
+    fn dot(&mut self, x: i32, y: i32, level: f32);
+}
+
+pub struct ViewCtx<'a> {
+    /// Effective plain values (base + modulation), same numbers the DSP got.
+    pub params: &'a [f32],
+    pub telemetry: &'a Telemetry,
+    /// View-side clock (seconds): animate freely, it is not audio time.
+    pub time: f64,
+    pub dt: f32,
+}
+
+/// Draws the module's stage (the host draws the four strip columns). May keep
+/// its own state, interpolate and animate. May NOT write params, send
+/// commands, read audio or block.
+pub trait View {
+    fn draw(&mut self, ctx: &ViewCtx, canvas: &mut dyn Canvas);
+}
