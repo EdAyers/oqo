@@ -1,0 +1,17 @@
+[package]
+name = "lab-audio"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+assert_no_alloc = "1.1.2"
+cpal = "0.18.2"
+hound = "3.5.1"
+libc = "0.2.191"
+mach2 = "0.8.0"
+oqo-io = { path = "../oqo-io" }
+rtrb = "0.4.1"
