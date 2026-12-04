@@ -126,17 +126,6 @@ pub struct Control {
 
 pub type LogFile = LogWriter<BufWriter<std::fs::File>>;
 
-unsafe extern "C" {
-    fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
-}
-
-/// Ask the scheduler to treat this thread as latency-critical: it keeps the
-/// thread on a performance core with short wake-up latency.
-fn set_interactive_qos() {
-    // SAFETY: plain libc call with two integers; QOS_CLASS_USER_INTERACTIVE = 0x21.
-    unsafe { pthread_set_qos_class_self_np(0x21, 0) };
-}
-
 /// The control thread: the only place input events are interpreted live.
 pub fn spawn_control(
     rx: Receiver<InputEvent>,
@@ -145,7 +134,7 @@ pub fn spawn_control(
     mut log: Option<LogFile>,
 ) -> JoinHandle<Option<LogFile>> {
     std::thread::spawn(move || {
-        set_interactive_qos();
+        oqo_edge::thread::set_interactive_qos();
         let mut out = Vec::new();
         let mut last_dev: Option<u64> = None;
         let mut last_arr: Option<u64> = None;

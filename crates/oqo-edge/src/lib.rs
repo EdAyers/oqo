@@ -9,5 +9,6 @@ pub mod cursor;
 pub mod hal;
 pub mod haptic;
 pub mod keys;
+pub mod thread;
 pub mod touch;
 pub mod window;
