@@ -9,7 +9,7 @@ their track file and the lead copies them here on merge.
 - [ ] Spike: raw multitouch via MultitouchSupport from Rust (what crate / FFI, permissions).
 - [ ] Spike: low-latency audio out (cpal vs CoreAudio direct) + key → sound latency measurement.
 - [ ] Spike: graphics stack for the character-grid UI (wgpu vs raylib vs webview).
-- [ ] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format.
+- [x] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format → `crates/oqo-io` (JSONL, v0).
 
 ## Tooling
 
