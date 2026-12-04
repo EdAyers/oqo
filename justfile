@@ -5,8 +5,13 @@ export PATH := env_var('HOME') + "/.cargo/bin:" + env_var('PATH')
 default:
     @just --list
 
-# The gate: run before every commit.
-check: fmt-check clippy test
+# The gate: run before every commit. Quiet on success; full output of the failing step on failure.
+check:
+    @scripts/check.sh
+
+# The gate with all cargo output.
+check-verbose:
+    @CHECK_VERBOSE=1 scripts/check.sh
 
 fmt:
     cargo fmt --all
