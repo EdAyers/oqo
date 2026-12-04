@@ -104,7 +104,7 @@ impl Result {
 /// Attempts allowed per chord before moving on.
 pub const MAX_ATTEMPTS: u32 = 2;
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Rollover {
     pub current: usize,
     pub attempts: u32,

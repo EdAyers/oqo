@@ -160,6 +160,11 @@ impl<W: Write> LogWriter<W> {
         self.w.write_all(b"\n")
     }
 
+    /// Flush buffered writes (a live session calls this periodically so a crash loses little).
+    pub fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
+    }
+
     pub fn into_inner(self) -> W {
         self.w
     }

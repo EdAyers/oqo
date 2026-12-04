@@ -858,6 +858,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-gesture"
+version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "cpal",
+ "lab-audio",
+ "lab-gfx-wgpu",
+ "lab-gfxscene",
+ "lab-input",
+ "oqo-io",
+ "png",
+ "pollster",
+ "rtrb",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "lab-gfx-wgpu"
 version = "0.0.0"
 dependencies = [
