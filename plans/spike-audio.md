@@ -1,6 +1,6 @@
 # Spike: low-latency audio out + key → sound latency
 
-> **Status:** done, waiting on Ed's ears (see Try it). **Branch:** spike-audio
+> **Status:** done. **Branch:** spike-audio
 
 ## Goal
 Decide the audio output route (`cpal` vs CoreAudio directly) and prove we can
@@ -105,3 +105,4 @@ Headphones or built-in speakers, **not Bluetooth**; keep volume modest.
 - Used `libc`/`mach2` plus a hand-written CoreAudio FFI for the HAL queries instead of the `coreaudio-rs` crate, to avoid pulling its API surface for 8 property reads.
 
 ## Decisions / feedback
+- `just try audio play` works for Ed. Approved: cpal + rtrb, 64-frame buffer.
