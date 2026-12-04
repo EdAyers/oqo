@@ -147,6 +147,7 @@ pub fn check(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec
                 pitch: 48.0 + 3.0 * i as f32,
                 env: 0.7,
                 released: false,
+                stage: 1,
             };
         }
         let mut view = (entry.view)();

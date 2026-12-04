@@ -363,6 +363,8 @@ pub struct VoiceTel {
     pub env: f32,
     /// True after note-off (release stage).
     pub released: bool,
+    /// Envelope stage: 0 attack, 1 decay/sustain, 2 release, 3 being stolen (fading out).
+    pub stage: u8,
 }
 
 /// Generic per-track telemetry the host publishes next to the module's own
@@ -381,7 +383,7 @@ pub struct HostTelemetry {
 }
 
 impl HostTelemetry {
-    pub const WORDS: usize = 5 + MAX_TEL_VOICES * 4 + 2;
+    pub const WORDS: usize = 5 + MAX_TEL_VOICES * 5 + 2;
 
     pub fn to_words(&self) -> [f32; Self::WORDS] {
         let mut w = [0.0; Self::WORDS];
@@ -390,11 +392,12 @@ impl HostTelemetry {
         w[2] = self.tempo_bpm;
         w[3] = self.held as f32;
         for (i, v) in self.voices.iter().enumerate() {
-            let b = 5 + i * 4;
+            let b = 5 + i * 5;
             w[b] = v.active as u8 as f32;
             w[b + 1] = v.pitch;
             w[b + 2] = v.env;
             w[b + 3] = v.released as u8 as f32;
+            w[b + 4] = v.stage as f32;
         }
         w[Self::WORDS - 2] = self.meter[0];
         w[Self::WORDS - 1] = self.meter[1];
@@ -411,12 +414,13 @@ impl HostTelemetry {
             ..Default::default()
         };
         for (i, v) in t.voices.iter_mut().enumerate() {
-            let b = 5 + i * 4;
+            let b = 5 + i * 5;
             *v = VoiceTel {
                 active: w[b] != 0.0,
                 pitch: w[b + 1],
                 env: w[b + 2],
                 released: w[b + 3] != 0.0,
+                stage: w[b + 4] as u8,
             };
         }
         t
@@ -440,7 +444,8 @@ pub trait Sequencer: Send {
     fn reset(&mut self);
 }
 
-/// What the host tells a voice when it starts.
+/// What the host tells a voice when it starts. (`retrigger` is always true today:
+/// a legato continuation does not call `start` at all, the pitch just moves.)
 #[derive(Clone, Copy, Debug)]
 pub struct VoiceStart {
     pub id: NoteId,
@@ -589,6 +594,7 @@ mod tests {
             pitch: 52.5,
             env: 0.75,
             released: true,
+            stage: 2,
         };
         assert_eq!(HostTelemetry::from_words(&t.to_words()), t);
     }

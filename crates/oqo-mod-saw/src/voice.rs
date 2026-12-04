@@ -89,10 +89,17 @@ impl Voice for SawVoice {
             ctx.params.ramp(p::DETUNE),
             ctx.params.ramp(p::VIBRATO),
         );
-        let (hz0, hz1) = (midi_hz(ctx.pitch.from), midi_hz(ctx.pitch.to));
+        // pitch is linear in semitones per sub-block (glide): exp2 per frame keeps the
+        // output independent of where the host cuts it
+        let gliding = ctx.pitch.from != ctx.pitch.to;
+        let hz_const = midi_hz(ctx.pitch.to);
         let mut peak = 0.0f32;
         for i in 0..n {
-            let hz_base = hz0 + (hz1 - hz0) * (i as f32 + 1.0) / n as f32;
+            let hz_base = if gliding {
+                midi_hz(ctx.pitch.at(i, n))
+            } else {
+                hz_const
+            };
             let det = detune.at(i, n);
             let vib_c = vib.at(i, n) * (self.lfo * TAU).sin();
             self.lfo += VIBRATO_HZ / sr;
