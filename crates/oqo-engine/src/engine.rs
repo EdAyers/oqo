@@ -8,15 +8,16 @@
 //! (except dropping an unsupported `Swap`, which the live app never sends).
 
 use crate::host_params::{
-    BEND, BEND_RANGES, ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, GLIDE, HOST_PARAMS, MODE,
-    MODE_LEGATO, MODE_POLY, VOICES, defaults_norm,
+    BEND, BEND_RANGES, ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, GLIDE, HOST_PARAMS, KEY,
+    MODE, MODE_LEGATO, MODE_POLY, SCALE, TEMPO, VOICES, defaults_norm, song_scale,
 };
 use crate::params::ParamSet;
-use crate::shared::{HOST_OFFSET, PARAM_CELL, Shared};
+use crate::shared::{HOST_OFFSET, PARAM_CELL, SEQ_CELL, Shared};
 use oqo_module::{
-    Command, EnvBlock, EnvPolicy, HostTelemetry, InitCtx, Kind, MAX_BLOCK, MAX_TEL_VOICES,
-    ModuleDesc, ModuleEntry, ModuleInstance, NoteId, NoteMsg, Ramp, Reply, Scale, Slot, Stereo,
-    Telemetry, Transport, Voice, VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
+    ActionEvent, ActionPhase, Command, EnvBlock, EnvPolicy, EventSink, HostTelemetry, InitCtx,
+    Kind, MAX_BLOCK, MAX_TEL_VOICES, ModuleDesc, ModuleEntry, ModuleInstance, NoteEvent, NoteId,
+    NoteMsg, ProcessCtx, Ramp, Reply, Scale, Sequencer, Slot, Stereo, Telemetry, Transport, Voice,
+    VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
 };
 use std::sync::Arc;
 
@@ -32,6 +33,20 @@ pub const STEAL_FADE_MS: f32 = 3.0;
 const STEAL_MIN_ENV: f32 = 1e-3;
 /// Mono/legato note memory (held keys, last one wins).
 const STACK: usize = 16;
+/// Events one sequencer stage can emit per sub-block (more are dropped and counted).
+const CHAIN: usize = 64;
+/// Sequencer slots per track (contract: two fixed slots, "shape" then "play").
+pub const SEQ_SLOTS: usize = 2;
+/// Action events queued per sequencer slot per sub-block.
+const ACTIONS: usize = 4;
+const NO_EVENT: NoteEvent = NoteEvent {
+    offset: 0,
+    msg: NoteMsg::Bend { semitones: 0.0 },
+};
+const NO_ACTION: ActionEvent = ActionEvent {
+    offset: 0,
+    phase: ActionPhase::Release,
+};
 
 /// Set flush-to-zero / denormals-are-zero on the calling thread (contract §9:
 /// the host does it on the audio thread). No-op on other architectures.
@@ -65,7 +80,7 @@ pub fn enable_ftz() {
 enum Ev {
     SetParam { slot: Slot, param: u16, norm: f32 },
     Note(NoteMsg),
-    Action,
+    Action { slot: Slot, phase: ActionPhase },
     Scale(Scale),
     Tempo(f32),
 }
@@ -151,6 +166,16 @@ const IDLE: Slot_ = Slot_ {
     pending: None,
 };
 
+/// One sequencer slot: the module, its params (same host machinery as the
+/// instrument's) and its latest telemetry snapshot.
+struct SeqSlot {
+    #[allow(dead_code)]
+    desc: &'static ModuleDesc,
+    seq: Box<dyn Sequencer>,
+    params: ParamSet,
+    tel: Telemetry,
+}
+
 pub struct Engine {
     sr: f32,
     desc: &'static ModuleDesc,
@@ -173,7 +198,20 @@ pub struct Engine {
     clock: u64,
     /// First sample of the next block to render.
     pos: u64,
-    beat: f64,
+    /// The master clock: beat position is `anchor_beat` at sample `anchor_pos`,
+    /// then linear at the current tempo (re-anchored when the tempo changes), so
+    /// it is exact and does not depend on how blocks are split.
+    anchor_pos: u64,
+    anchor_beat: f64,
+    seqs: [Option<SeqSlot>; SEQ_SLOTS],
+    /// Key/replay notes due this sub-block (offset 0: commands land on block starts).
+    keys: [NoteEvent; CHAIN],
+    n_keys: usize,
+    actions: [[ActionEvent; ACTIONS]; SEQ_SLOTS],
+    n_actions: [usize; SEQ_SLOTS],
+    /// Test/harness tap: what the instrument was handed, with absolute sample
+    /// times. Preallocated by `enable_tap`; full = stops recording.
+    tap: Vec<(u64, NoteMsg)>,
     pending: Box<[Sched; PENDING]>,
     n_pending: usize,
     fifo: [[f32; MAX_BLOCK]; 2],
@@ -235,19 +273,23 @@ impl Engine {
             inst: ParamSet::new(entry.desc.params),
             host: ParamSet::new(&HOST_PARAMS),
             tel: Telemetry::default(),
-            scale: Scale {
-                base: 48,
-                mask: 0b0101_1010_1101, // C natural minor
-            },
-            tempo: 120.0,
+            scale: song_scale(0, 1), // C natural minor, the KEY/SCALE defaults
+            tempo: crate::host_params::DEFAULT_TEMPO,
             bend: 0.0,
             clock: 0,
             pos: 0,
-            beat: 0.0,
+            anchor_pos: 0,
+            anchor_beat: 0.0,
+            seqs: [None, None],
+            keys: [NO_EVENT; CHAIN],
+            n_keys: 0,
+            actions: [[NO_ACTION; ACTIONS]; SEQ_SLOTS],
+            n_actions: [0; SEQ_SLOTS],
+            tap: Vec::new(),
             pending: Box::new(
                 [Sched {
                     at: 0,
-                    ev: Ev::Action,
+                    ev: Ev::Tempo(0.0),
                 }; PENDING],
             ),
             n_pending: 0,
@@ -265,6 +307,50 @@ impl Engine {
             e.host.set_norm(i, n);
         }
         Ok((e, shared))
+    }
+
+    /// Puts a sequencer module in slot 0 (shape) or 1 (play). Control thread,
+    /// before the engine starts running (swapping live is M6's `Command::Swap`).
+    /// Its params start at their defaults; it is seeded from the track seed.
+    pub fn set_sequencer(
+        &mut self,
+        slot: usize,
+        entry: &ModuleEntry,
+        seed: u64,
+    ) -> Result<(), String> {
+        entry.desc.validate()?;
+        if slot >= SEQ_SLOTS || entry.desc.kind != Kind::Sequencer {
+            return Err(format!(
+                "{}: not a sequencer, or slot {slot} is not 0 or 1",
+                entry.desc.id
+            ));
+        }
+        let ModuleInstance::Sequencer(seq) = (entry.create)(&InitCtx {
+            sample_rate: self.sr,
+            seed: seed.wrapping_add(0x9E37_79B9_7F4A_7C15u64.wrapping_mul(slot as u64 + 1)),
+        }) else {
+            return Err(format!(
+                "{}: create() did not return a sequencer",
+                entry.desc.id
+            ));
+        };
+        self.seqs[slot] = Some(SeqSlot {
+            desc: entry.desc,
+            seq,
+            params: ParamSet::new(entry.desc.params),
+            tel: Telemetry::default(),
+        });
+        Ok(())
+    }
+
+    /// Records every note event handed to the instrument (absolute sample, message)
+    /// into a buffer preallocated for `cap` events: for tests and the harness.
+    pub fn enable_tap(&mut self, cap: usize) {
+        self.tap = Vec::with_capacity(cap);
+    }
+
+    pub fn tap(&self) -> &[(u64, NoteMsg)] {
+        &self.tap
     }
 
     /// Tests only: how long a stolen voice fades out before the new note starts
@@ -310,7 +396,12 @@ impl Engine {
                 },
             ),
             Command::Note { track: 0, msg, at } => (at, Ev::Note(msg)),
-            Command::Action { track: 0, at, .. } => (at, Ev::Action),
+            Command::Action {
+                track: 0,
+                slot,
+                phase,
+                at,
+            } => (at, Ev::Action { slot, phase }),
             Command::SetScale(s) => (None, Ev::Scale(s)),
             Command::SetTempo { bpm } => (None, Ev::Tempo(bpm)),
             // Swap and SetMod arrive with M5/M6; other tracks do not exist yet.
@@ -367,16 +458,85 @@ impl Engine {
         match ev {
             Ev::SetParam { slot, param, norm } => match slot {
                 Slot::Instrument => self.inst.set_norm(param as usize, norm),
-                Slot::Host => self.host.set_norm(param as usize, norm),
+                Slot::Host => {
+                    self.host.set_norm(param as usize, norm);
+                    match param as usize {
+                        TEMPO => {
+                            let bpm = self.host.desc(TEMPO).to_plain(self.host.base(TEMPO));
+                            self.set_tempo(bpm.round());
+                        }
+                        KEY | SCALE => {
+                            self.scale = song_scale(self.stepped(KEY), self.stepped(SCALE))
+                        }
+                        _ => {}
+                    }
+                }
+                Slot::Sequencer(i) => match self.seqs.get_mut(i as usize) {
+                    Some(Some(s)) => s.params.set_norm(param as usize, norm),
+                    _ => self.dropped_cmds += 1,
+                },
                 _ => self.dropped_cmds += 1,
             },
-            Ev::Note(NoteMsg::On {
+            // notes enter the sequencer chain; the instrument gets what comes out
+            Ev::Note(msg) => {
+                if self.n_keys < CHAIN {
+                    self.keys[self.n_keys] = NoteEvent { offset: 0, msg };
+                    self.n_keys += 1;
+                } else {
+                    self.dropped_events += 1;
+                }
+            }
+            Ev::Action { slot, phase } => {
+                if let Slot::Sequencer(i) = slot
+                    && let Some(n) = self.n_actions.get_mut(i as usize)
+                {
+                    if *n < ACTIONS {
+                        self.actions[i as usize][*n] = ActionEvent { offset: 0, phase };
+                        *n += 1;
+                    } else {
+                        self.dropped_cmds += 1;
+                    }
+                }
+            }
+            Ev::Scale(s) if !s.is_empty() => self.scale = s,
+            Ev::Scale(_) => {}
+            Ev::Tempo(bpm) => self.set_tempo(bpm),
+        }
+    }
+
+    /// A tempo change re-anchors the clock at the current sample: the beat
+    /// position stays continuous and exact.
+    fn set_tempo(&mut self, bpm: f32) {
+        let bpm = bpm.clamp(20.0, 400.0);
+        if bpm != self.tempo {
+            self.anchor_beat = self.beat_at(self.pos);
+            self.anchor_pos = self.pos;
+            self.tempo = bpm;
+        }
+    }
+
+    fn frames_per_beat(&self) -> f64 {
+        60.0 / self.tempo as f64 * self.sr as f64
+    }
+
+    /// Beat position (quarter notes) at absolute sample `t` (≥ the last anchor).
+    fn beat_at(&self, t: u64) -> f64 {
+        self.anchor_beat + (t - self.anchor_pos) as f64 / self.frames_per_beat()
+    }
+
+    /// An event that reached the instrument (after the sequencer chain).
+    fn dispatch(&mut self, ev: NoteEvent) {
+        if self.tap.len() < self.tap.capacity() {
+            self.tap.push((self.pos, ev.msg));
+        }
+        match ev.msg {
+            NoteMsg::On {
                 id,
                 degree,
                 chroma,
                 velocity,
                 ..
-            }) => self.note_on(Note {
+            } => self.note_on(Note {
                 id,
                 degree,
                 pitch: self.scale.resolve(degree, chroma),
@@ -384,13 +544,73 @@ impl Engine {
                 from: None,
                 gate: true,
             }),
-            Ev::Note(NoteMsg::Off { id }) => self.note_off(id),
-            Ev::Note(NoteMsg::Bend { semitones }) => self.bend = semitones,
-            Ev::Note(_) | Ev::Action => {}
-            Ev::Scale(s) if !s.is_empty() => self.scale = s,
-            Ev::Scale(_) => {}
-            Ev::Tempo(bpm) => self.tempo = bpm.clamp(20.0, 400.0),
+            NoteMsg::Off { id } => self.note_off(id),
+            NoteMsg::Bend { semitones } => self.bend = semitones,
+            _ => {}
         }
+    }
+
+    /// Runs `keys` through the sequencer slots (an empty slot passes through)
+    /// for the sub-block `pos..pos + n`; the result is in `out[..len]`.
+    fn run_chain(&mut self, n: usize, out: &mut [NoteEvent; CHAIN]) -> usize {
+        out[..self.n_keys].copy_from_slice(&self.keys[..self.n_keys]);
+        let mut len = self.n_keys;
+        if self.seqs.iter().all(Option::is_none) {
+            return len;
+        }
+        let tp = Transport {
+            sample_pos: self.pos,
+            beat: self.beat_at(self.pos),
+            tempo_bpm: self.tempo,
+            playing: true,
+            beats_per_bar: 4,
+        };
+        let scale = self.scale;
+        let off = (self.pos % MAX_BLOCK as u64) as usize;
+        let mut dropped = 0;
+        for (i, slot) in self.seqs.iter_mut().enumerate() {
+            let Some(SeqSlot {
+                seq, params, tel, ..
+            }) = slot
+            else {
+                continue;
+            };
+            if off == 0 {
+                params.advance(MAX_BLOCK, self.sr);
+            }
+            params.slice(off, n, MAX_BLOCK);
+            let ctx = ProcessCtx {
+                frames: n,
+                sample_rate: self.sr,
+                transport: &tp,
+                scale: &scale,
+            };
+            let mut buf = [NO_EVENT; CHAIN];
+            let mut sink = EventSink::new(&mut buf);
+            seq.process(
+                &ctx,
+                &params.block(),
+                &out[..len],
+                &self.actions[i][..self.n_actions[i]],
+                &mut sink,
+                tel,
+            );
+            dropped += sink.dropped;
+            let made = sink.as_slice();
+            len = made.len();
+            // stable insertion sort by offset: the next stage and the instrument
+            // want time order, and a stable sort keeps Off-before-On at one frame
+            for (j, e) in made.iter().enumerate() {
+                let mut k = j;
+                while k > 0 && out[k - 1].offset > e.offset {
+                    out[k] = out[k - 1];
+                    k -= 1;
+                }
+                out[k] = *e;
+            }
+        }
+        self.dropped_events += dropped;
+        len
     }
 
     // ---- host settings, read where they matter. Stepped ones come from the base
@@ -606,9 +826,8 @@ impl Engine {
             .unwrap_or(0)
     }
 
-    fn render_block(&mut self) {
-        // voices that finished fading out start their new note first, then
-        // everything else due at `pos` applies before this block is rendered
+    /// Voices that finished fading out start their pending note.
+    fn start_pending(&mut self) {
         for idx in 0..self.slots.len() {
             if let Some(n) = self.slots[idx].pending
                 && self.slots[idx].steal_at <= self.pos
@@ -617,6 +836,12 @@ impl Engine {
                 self.begin(idx, n, 0.0);
             }
         }
+    }
+
+    fn render_block(&mut self) {
+        self.start_pending();
+        self.n_keys = 0;
+        self.n_actions = [0; SEQ_SLOTS];
         let mut fired = 0;
         while fired < self.n_pending && self.pending[fired].at <= self.pos {
             let ev = self.pending[fired].ev;
@@ -627,25 +852,46 @@ impl Engine {
         self.n_pending -= fired;
 
         let grid_end = (self.pos / MAX_BLOCK as u64 + 1) * MAX_BLOCK as u64;
-        let mut end = if self.n_pending > 0 {
+        let end = if self.n_pending > 0 {
             grid_end.min(self.pending[0].at)
         } else {
             grid_end
         };
-        // exact cut points: a fade-out completing, a glide reaching its target
-        for s in &self.slots {
-            if s.pending.is_some() && s.steal_at > self.pos {
-                end = end.min(s.steal_at);
-            }
-            if s.active && s.g_len > 0 && s.g_t0 + s.g_len > self.pos {
-                end = end.min(s.g_t0 + s.g_len);
-            }
-        }
-        let n = (end - self.pos) as usize;
-        self.render(n);
-        self.pos = end;
+        // the block is `pos..end`: sequencers see all of it at once (they stamp
+        // events with a frame offset), the instrument is rendered in pieces
+        // between the events they emit
+        let start = self.pos;
+        let mut out = [NO_EVENT; CHAIN];
+        let n_out = self.run_chain((end - start) as usize, &mut out);
         self.fifo_pos = 0;
-        self.fifo_len = n;
+        self.fifo_len = 0;
+        for ev in &out[..n_out] {
+            let t = (start + ev.offset as u64).min(end - 1);
+            self.render_until(t);
+            self.dispatch(*ev);
+        }
+        self.render_until(end);
+    }
+
+    /// Renders the instrument up to absolute sample `target`, cutting at the
+    /// exact points inside: a fade-out completing, a glide reaching its target.
+    fn render_until(&mut self, target: u64) {
+        while self.pos < target {
+            self.start_pending();
+            let mut end = target;
+            for s in &self.slots {
+                if s.pending.is_some() && s.steal_at > self.pos {
+                    end = end.min(s.steal_at);
+                }
+                if s.active && s.g_len > 0 && s.g_t0 + s.g_len > self.pos {
+                    end = end.min(s.g_t0 + s.g_len);
+                }
+            }
+            let n = (end - self.pos) as usize;
+            self.render(n);
+            self.pos = end;
+            self.fifo_len += n;
+        }
     }
 
     fn render(&mut self, n: usize) {
@@ -773,18 +1019,17 @@ impl Engine {
         for c in 0..2 {
             for i in 0..n {
                 let y = soft_clip(bus[c][i] * MASTER_GAIN);
-                self.fifo[c][i] = y;
+                self.fifo[c][self.fifo_len + i] = y;
                 self.meter[c] = self.meter[c].max(y.abs());
             }
         }
-        self.beat += n as f64 / (60.0 / self.tempo as f64 * self.sr as f64);
     }
 
     fn publish(&mut self) {
         self.block_counter = (self.block_counter + 1) & 0xff_ffff;
         let mut h = HostTelemetry {
             block: self.block_counter,
-            beat: self.beat as f32,
+            beat: self.beat_at(self.pos) as f32,
             tempo_bpm: self.tempo,
             held: self
                 .slots
@@ -832,13 +1077,23 @@ impl Engine {
             *v = self.host.plain(i);
         }
         self.shared.params.write(&p);
+        for (i, slot) in self.seqs.iter().enumerate() {
+            if let Some(sl) = slot {
+                self.shared.seq[i].write(&sl.tel.words);
+                let mut q = [0.0f32; SEQ_CELL];
+                for (k, v) in q.iter_mut().enumerate().take(sl.params.len()) {
+                    *v = sl.params.plain(k);
+                }
+                self.shared.seq_params[i].write(&q);
+            }
+        }
     }
 
     /// `Transport` as modules see it (sequencers arrive with M4).
     pub fn transport(&self) -> Transport {
         Transport {
             sample_pos: self.pos,
-            beat: self.beat,
+            beat: self.beat_at(self.pos),
             tempo_bpm: self.tempo,
             playing: true,
             beats_per_bar: 4,

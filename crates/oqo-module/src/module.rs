@@ -204,6 +204,15 @@ impl Transport {
     pub fn frames_per_beat(&self, sample_rate: f32) -> f64 {
         60.0 / self.tempo_bpm as f64 * sample_rate as f64
     }
+
+    /// Frame offset (from the start of this sub-block, fractional, may be
+    /// negative) at which the clock reaches `beat`. A grid-locked module fires
+    /// at `ceil(x - 1e-6)` of this for every grid beat it finds inside
+    /// `0..frames`: the epsilon keeps a step that lands exactly on a sample
+    /// from flipping by one when the host splits blocks elsewhere.
+    pub fn frame_of_beat(&self, beat: f64, sample_rate: f32) -> f64 {
+        (beat - self.beat) * self.frames_per_beat(sample_rate)
+    }
 }
 
 /// Valid for one sub-block (`frames ≤ MAX_BLOCK`; any length, not a power of two).

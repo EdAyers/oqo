@@ -15,7 +15,7 @@ pub mod params;
 pub mod shared;
 
 pub use engine::{Engine, enable_ftz};
-pub use shared::{Shared, Snapshot};
+pub use shared::{SeqSnapshot, Shared, Snapshot};
 
 // Unit tests need the allocation guard, like the binaries.
 #[cfg(test)]

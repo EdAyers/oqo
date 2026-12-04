@@ -44,6 +44,8 @@ pub enum Unit {
     /// Multiplier, shown as `3x`.
     Ratio,
     Beats,
+    /// Beats per minute, shown as `120bpm`.
+    Bpm,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
