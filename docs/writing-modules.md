@@ -36,14 +36,24 @@ Names: lowercase letters/digits, 2-16 chars. The name is the module's id
 ## 2. Params and pages (`desc.rs`)
 
 ```rust
-static PARAMS: [ParamDesc; 2] = [
+static PARAMS: [ParamDesc; 3] = [
     ParamDesc::continuous("cutoff", "CUTOFF", 90.0, 13000.0, Curve::Exp, Unit::Hz, 1400.0),
     ParamDesc::bipolar("fine", "FINE", 50.0, Curve::Linear, Unit::Cents),
-    // also: ParamDesc::cyclic(id, name, period, unit), ParamDesc::stepped(id, name, &["a","b"], default_index)
+    // also: ParamDesc::cyclic(id, name, period, unit)
+    // stepped: ParamDesc::stepped(id, name, &[labels], default_index), e.g.
+    ParamDesc::stepped("ratio", "RATIO", &["0.5", "1", "1.5", "2", "3", "4", "5", "7"], 1),
 ];
+// labels are only strings: keep the numbers in one const next to them
+pub const RATIOS: [f32; 8] = [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 5.0, 7.0];
 static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
 ```
 
+- **Stepped params:** the plain value is the choice index (0-based), and it
+  jumps (no smoothing). DSP: `RATIOS[ctx.params.index(p::RATIO)]`. View:
+  `ctx.params[p::RATIO]` is that index as an `f32`, so
+  `RATIOS[(ctx.params[p::RATIO] as usize).min(RATIOS.len() - 1)]` (see
+  `crates/oqo-mod-fm`). The strip shows the label; for a number in the DSP or
+  view you index your own const table.
 - `id` is forever (presets key on it); `name` ≤ 7 chars (a strip label).
 - **Defaults are plain units** (Hz, cents, index), not 0..1.
 - Curves: `Linear`; `Exp` (equal travel = equal ratio: cutoff, rate; needs
@@ -66,16 +76,33 @@ fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> 
 ```
 
 - Called once per **sub-block of 1..=64 frames** (`ctx.frames`: any length, not
-  always 64). Loop `for i in 0..ctx.frames`; never assume 64.
+  always 64). Loop `for i in 0..ctx.frames`; never assume 64. The host cuts
+  sub-blocks at note times, so the cut points move: your output must not
+  depend on them (the `chunks` check).
 - **Add** to `out.l[i]` / `out.r[i]` (the host sums voices). Mono: write both.
-- Params: `ctx.params.get(p::X)` = value at the end of the block;
-  `ctx.params.ramp(p::X).at(i, n)` = smooth per-sample value (use it for
-  anything audible: cutoff, level, pitch offsets, to avoid zipper noise);
-  `ctx.params.index(p::X)` for stepped. Values are already smoothed and
-  include modulation.
-- Pitch: `ctx.pitch` is a `Ramp` of fractional MIDI note (glide + bend
-  included). Envelope: `ctx.env` is the host envelope 0..1 (the host multiplies
-  your output by it; use it for filter sweeps etc.). `ctx.gate`, `ctx.velocity`.
+- `VoiceCtx` fields (`n = ctx.frames`):
+
+  | field | type | meaning |
+  |---|---|---|
+  | `index` | `usize` | which voice this is; your telemetry slice is `base + index` |
+  | `frames` | `usize` | frames in this call (1..=64) |
+  | `sample_rate` | `f32` | Hz |
+  | `params` | `&ParamBlock` | `get(i)` end value; `ramp(i)` a `Ramp`; `index(i)` stepped choice (`usize`) |
+  | `pitch` | `Ramp` | fractional MIDI note, glide + bend included |
+  | `gate` | `bool` | key held (false once released) |
+  | `env` | `EnvBlock` | host envelope 0..1, `env.at(i, n)` per frame; `from`/`to` at the ends. Always 1 under `Own` |
+  | `velocity` | `f32` | 0..1 |
+
+  `Ramp { from, to }` is a value over the call; **`ramp.at(i, n)` is its value
+  at frame `i`**: use it for anything audible instead of your own lerp. For
+  params and `env` it is identical however the host cuts the blocks
+  (bit-exact; `pitch` is constant unless a bend moves it), so a filter sweep or FM index driven by `ctx.env.at(i, n)` is
+  fine; the host multiplies your output by the same envelope afterwards.
+  `get`/`.to`/`.from` read once per call are *not* split-independent: do not
+  drive anything audible from them (use them for slow decisions only). Param
+  values are smoothed and include modulation; a param change lands within
+  64 frames. Note-ons land on their exact frame.
+- `ctx.gate`, `ctx.velocity` as above.
 - `start(&mut self, note, ctx)`: a note begins on this voice. Reset phases here.
 - `reset()`: forget everything (called when the voice is freed).
 - Per-voice state only. Voices share nothing (the host gives each its own
@@ -101,7 +128,9 @@ wins; counters wrap at 2^24, compare with `!=`). Name them in `DESC.telemetry`
 `ctx.host.voices[i].active` to decide which per-voice words to trust.
 
 The view draws the stage (92×9 cells) from `ViewCtx`: `params` (effective plain
-values), `telemetry` (your words), `host` (voice table: `active`, `pitch`,
+values, `ctx.params[p::X]`), `telemetry` (your words:
+`ctx.telemetry.words[TEL_VOICE0 + i]` is a plain `f32` array; the template view
+reads one per voice), `host` (voice table: `active`, `pitch`,
 `env`, `released`; meters; beat), `time`/`dt` (the view's own clock: animate
 freely). Canvas: `size()` in cells, `text(col, row, s, level)`, and braille
 `dot(x, y, level)` with 2×4 dots per cell (so the stage is 184×36 dots).
@@ -120,17 +149,28 @@ happened with numbers, then what to do.
 | `output` | NaN/inf/denormals at default, all-min or all-max params; silent (< 0.02 peak); clipping (> 0.95 peak) or rms > 0.5 | clamp inputs (cutoff < Nyquist), lower gain |
 | `params` | sweeping a param across its range (two notes) changes none of: level ≥ 1 dB, brightness ≥ 8%, attack brightness, envelope shape ≥ 1.5 dB, beating, pitch ≥ 0.6%, pitch wander ≥ 12 c, stereo width | wire the param into `process`, widen its range |
 | `realtime` | any allocation or free during process/start/reset | preallocate in `create` |
-| `chunks` | output differs > 3% of peak when the host cuts `process` calls at other places (every 61 frames, every frame near notes, fibonacci) | advance state by `ctx.frames`, not per call |
+| `chunks` | output differs > 0.01% of peak (-80 dB; the saw and fm differ by exactly 0) when the host cuts `process` calls at other places (every 61 frames, every frame near notes, fibonacci). The message names the note event nearest the first difference | advance state by `ctx.frames`, not per call; use `.at(i, n)`, not `.to`, for audible values; no per-call LFO steps |
 | `release` | voices still active 2.5 s after note-off, or sound after they are freed | return `Done` (Own policy), clear state in `reset` |
 | `cpu` | > 3% of a core per voice at 48 kHz | cheaper inner loop |
 | `view` | panics at any canvas size, draws nothing, (warn) looks the same idle/one note/chord | see the message |
 
-It also writes, to `scratch/modules/<id>/`: `view-idle.png`,
-`view-one-note.png`, `view-chord-params-high.png` (the real app screen:
-**open them with the image reader and look**: layout and "does it move"
-problems only show there) and `demo.wav` (a phrase, a chord, then a sweep of
-each param in turn: for Ed to listen to; the harness cannot judge sound
-quality).
+It also writes, to `scratch/modules/<id>/`, the real app screen as 1280×720
+PNGs (**open them with the image reader and look**: layout and "does it move"
+problems only show there). The report prints what each one shows; all four
+are the app UI after a short offline render:
+
+| file | state |
+|---|---|
+| `view-idle.png` | no notes, params at defaults |
+| `view-one-note.png` | one voice held 0.45 s (degree 3), defaults: your per-voice drawing with one voice |
+| `view-chord-params-high.png` | five voices held, every param at 0.8 |
+| `view-chord-released.png` | the chord 0.15 s after note-off: voices in release (`released`, env falling) |
+
+The footer's `fingers 0` and dim key grid are the app's trackpad/keyboard
+input, which the harness does not simulate: voices are still sounding (look at
+the stage). The hud line names the state. And `demo.wav` (a phrase, a chord,
+then a sweep of each param in turn: for Ed to listen to; the harness cannot
+judge sound quality).
 
 A passing harness means "safe and every knob does something", not "good". Play
 it (`just run --module <id>`) or hand Ed a `just run --module <id>` line and a
@@ -143,7 +183,7 @@ checklist.
 3. Write the voice; `just module <name>` after each step. Fix by the messages.
 4. Make the view show something true about the sound; look at the PNGs.
 5. Try presets/defaults: pick defaults that sound good on a held chord.
-6. `just check`; commit `feat(<name>): ...`.
+6. `just check`; commit `feat(mod-<name>): ...` (scope `mod-<name>`, as AGENTS.md).
 7. Notes for Ed: a `just run --module <name>` line and 3-5 things to judge.
 
 ## Gotchas

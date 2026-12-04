@@ -34,9 +34,8 @@ impl Voice for TemplateVoice {
         let fine = ctx.params.ramp(p::FINE);
         let mut peak = 0.0f32;
         for i in 0..n {
-            // pitch is fractional MIDI incl. glide and bend, also ramped
-            let midi =
-                ctx.pitch.from + (ctx.pitch.to - ctx.pitch.from) * (i as f32 + 1.0) / n as f32;
+            // pitch is fractional MIDI incl. glide and bend, also a Ramp
+            let midi = ctx.pitch.at(i, n);
             let hz = midi_hz(midi + fine.at(i, n) / 100.0);
             self.phase = (self.phase + hz / self.sr).fract();
             // sine, pushed into a soft clipper: TIMBRE adds harmonics
