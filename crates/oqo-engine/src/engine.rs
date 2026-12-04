@@ -11,9 +11,9 @@ use crate::host_params::{ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, HOST_P
 use crate::params::ParamSet;
 use crate::shared::{HOST_OFFSET, PARAM_CELL, Shared};
 use oqo_module::{
-    Command, HostTelemetry, InitCtx, Kind, MAX_BLOCK, MAX_TEL_VOICES, ModuleDesc, ModuleEntry,
-    ModuleInstance, NoteId, NoteMsg, Ramp, Reply, Scale, Slot, Stereo, Telemetry, Transport, Voice,
-    VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
+    Command, EnvPolicy, HostTelemetry, InitCtx, Kind, MAX_BLOCK, MAX_TEL_VOICES, ModuleDesc,
+    ModuleEntry, ModuleInstance, NoteId, NoteMsg, Ramp, Reply, Scale, Slot, Stereo, Telemetry,
+    Transport, Voice, VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
 };
 use std::sync::Arc;
 
@@ -104,6 +104,8 @@ pub struct Engine {
     voices: Vec<Box<dyn Voice>>,
     slots: Vec<Slot_>,
     limit: usize,
+    /// `EnvPolicy::Own`: no host ADSR; a voice lives until it reports `Done`.
+    own_env: bool,
     inst: ParamSet,
     host: ParamSet,
     tel: Telemetry,
@@ -161,6 +163,7 @@ impl Engine {
             slots: vec![IDLE; voices.len()],
             voices,
             limit: spec.default_voices as usize,
+            own_env: spec.env == EnvPolicy::Own,
             inst: ParamSet::new(entry.desc.params),
             host: ParamSet::new(&HOST_PARAMS),
             tel: Telemetry::default(),
@@ -433,6 +436,11 @@ impl Engine {
             let mut env = [0.0f32; MAX_BLOCK];
             let env0 = slot.env;
             for e in env.iter_mut().take(n) {
+                if self.own_env {
+                    slot.env = 1.0;
+                    *e = 1.0;
+                    continue;
+                }
                 match slot.stage {
                     Stage::Attack => {
                         slot.env += att;
@@ -478,7 +486,9 @@ impl Engine {
                 bus[0][i] += sl[i] * env[i];
                 bus[1][i] += sr_[i] * env[i];
             }
-            if status == VoiceStatus::Done || (slot.stage == Stage::Release && slot.env < 1e-4) {
+            if status == VoiceStatus::Done
+                || (!self.own_env && slot.stage == Stage::Release && slot.env < 1e-4)
+            {
                 slot.active = false;
                 slot.env = 0.0;
                 self.voices[idx].reset();
