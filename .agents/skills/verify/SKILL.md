@@ -21,10 +21,10 @@ The rule: verify the real artifact, not a proxy (prove-it-works principle).
 | Sense | How | Status |
 | --- | --- | --- |
 | Input replay | ✅ `just try input` records touch/key events at the edge as `oqo_io` types to `scratch/input-<time>.jsonl`. `just try input replay <log> [--rollover]` prints the same summary headless (event counts, touch Hz, field ranges, max keys held, chord report). Tests replay `crates/lab-input/tests/fixtures/sample.jsonl`; regenerate with `lab-input synth <out>`. `just try input doctor` shows device enumeration and permission state. Limits: can't generate real touches/keys headless; real capture needs Ed's hands. Summary/Rollover are pure, reuse them to assert on any log. | ✅ |
-| Offline audio | render input log → WAV, then measure peak / RMS / NaN / denormal / spectrum / onsets with tolerances | 🚧 Phase 1-2 |
+| Offline audio | ✅ `just try audio render <log.jsonl> [out.wav]` renders an `oqo_io` log to WAV and prints peak / RMS / NaN / denormal / onsets; `just try audio analyze <wav>` measures any WAV. Tests in `crates/lab-audio/src/offline.rs` show how to assert (onsets within 1 ms of key times, block-size independence, no NaN). Not yet: spectrum. Limit: key events only, `lab-audio` synth only (move to the real engine when it exists). | ✅ (lab) |
 | Screen | render a frame headless to PNG, or `screencapture -l <windowid> out.png` of the running app; read the PNG | 🚧 Phase 1 |
-| Latency | key event timestamp → first non-silent output sample; report device, buffer size and what's excluded | 🚧 Phase 1 |
-| RT safety | rtsan / assert_no_alloc on the audio thread in tests | 🚧 Phase 2 |
+| Latency | ✅ `just try audio latency --buffer 64 --secs 20 [--sched] [--load K]`: synthetic key stamped with mach time → callback → HAL host time, with per-component min/p50/p95/max, xrun count, and HAL latency/safety offset. `just try audio devices` prints HAL numbers. Run on built-in output; use `--vol` to keep it quiet. Limits: HAL device/stream latency is reported, not measured acoustically; excludes keyboard/OS delay before the timestamp. | ✅ (lab) |
+| RT safety | `assert_no_alloc` wraps the lab-audio callback (aborts on allocation, active in release) and its Synth/Engine tests; rtsan for locks/syscalls still 🚧 Phase 2 | 🟡 partial |
 
 ## What you can't verify
 
