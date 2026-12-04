@@ -9,7 +9,8 @@ their track file and the lead copies them here on merge.
 - [x] M1: engine skeleton (`just run`): SAW module on the real host, windowed, Esc toggles capture, replay → WAV + PNG; latency unchanged (~2.3ms).
 - [x] M2: module authoring workflow: `just new-module`, `just module`, automatic harness in `just check`, `docs/writing-modules.md`. Proven by a fresh agent writing `fm` from the doc alone.
 - [ ] Ed: listen to `just run --module fm` (index follows the host ADSR).
-- [ ] M3: envelope page + voice modes.
+- [x] M3: ENV page (host ADSR) + shift → SETTINGS (mode, glide, voices, bend); host poly/mono/legato/glide, 3ms steal fade; harness `modes` check.
+- [ ] Ed: try M3 (`just run --module saw`), see Try it in `plans/voices.md`. Check: MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
 - [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).
 - [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
 - [ ] M6: effect slots + click-free swaps.
