@@ -86,7 +86,7 @@ and `just module chord` / `just module arp` (PNGs + demo.wav in `scratch/modules
 ## Evidence
 - `just check`: all green (167 tests), each commit.
 - `crates/oqo/tests/sequencers.rs`: replays the chord > arp fixture (153 events, 9.3 s, tempo
-  120 > 140 by strip drag, latch on/off, ctrl key): 34 arp notes all within 1.5 samples of the 1/16
+  120 > 140 by strip drag, latch on/off, ctrl key): >30 arp notes all within 1.5 samples of the 1/16
   grid (beat computed from the TEMPO commands sent), first at sample 0 (key on a grid point),
   1/16 gaps = 6000 samples, 1/8 gaps = 12000 then shorter after the tempo change; every On has its
   Off; the latch keeps the arp running after the key is up until the second click; ctrl+X gives
