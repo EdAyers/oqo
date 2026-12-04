@@ -44,6 +44,14 @@ run *args:
 replay log *args:
     cargo run --release -p oqo -- replay {{log}} {{args}}
 
+# Scaffold crates/oqo-mod-<name> from the template and register it: `just new-module pluck`.
+new-module name:
+    scripts/new-module.sh {{name}}
+
+# Run the module harness for one registered module and print the report (numbers, PNG + WAV paths). `just module --all` runs every module.
+module name:
+    cargo run --release -p oqo-harness -- {{name}}
+
 # Launch a prototype: `just try <name> [args]` runs crate `lab-<name>` (release). No per-lab recipes needed.
 try name *args:
     cargo run --release -p lab-{{name}} -- {{args}}

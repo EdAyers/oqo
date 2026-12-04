@@ -14,3 +14,6 @@ oqo-gfx = { path = "../oqo-gfx" }
 oqo-module = { path = "../oqo-module" }
 oqo-modules = { path = "../oqo-modules" }
 wgpu = "24"
+
+[dev-dependencies]
+oqo-mod-template = { path = "../oqo-mod-template" }

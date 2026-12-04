@@ -122,7 +122,11 @@ impl Report {
 
 /// `<workspace>/scratch/modules`: where PNGs and WAVs land.
 pub fn scratch_dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scratch/modules")
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("workspace root");
+    root.join("scratch/modules")
 }
 
 pub struct Options {

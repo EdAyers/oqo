@@ -9,5 +9,5 @@ workspace = true
 
 [dependencies]
 oqo-module = { path = "../oqo-module" }
-# new-module:deps
 oqo-mod-saw = { path = "../oqo-mod-saw" }
+# new-module:deps
