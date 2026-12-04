@@ -7,6 +7,7 @@ use oqo_module::ModuleEntry;
 
 pub static REGISTRY: &[&ModuleEntry] = &[
     &oqo_mod_saw::ENTRY,
+    &oqo_mod_fm::ENTRY,
     // new-module:entries
 ];
 
