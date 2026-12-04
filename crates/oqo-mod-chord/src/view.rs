@@ -23,7 +23,7 @@ impl View for ChordView {
         }
         self.flash = (self.flash - ctx.dt * 3.0).max(0.0);
         let held = w[tel::HELD] > 0.0;
-        let base = if held { 0.75 } else { 0.3 } + 0.25 * self.flash;
+        let base = if held { 0.8 } else { 0.5 } + 0.2 * self.flash;
         let (dw, dh) = (cw as i32 * 2, ch as i32 * 4);
         let n = (w[tel::COUNT] as usize).min(crate::seq::MAX_NOTES);
 

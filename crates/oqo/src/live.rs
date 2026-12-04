@@ -3,15 +3,16 @@
 //! through the engine's latest-value cells. Probes ride along so key → sound
 //! and touch → param latency are measured on the real path.
 
+use crate::Track;
 use crate::session::Session;
-use crate::ui::{self, Hud};
+use crate::ui::{self, Hud, Views};
 use oqo_edge::audio::{self, AudioOut, CallbackInfo};
 use oqo_edge::clock;
 use oqo_edge::window::Frontend;
-use oqo_engine::{Engine, Shared};
+use oqo_engine::Shared;
 use oqo_gfx::scene::Scene;
 use oqo_io::{InputEvent, LogWriter};
-use oqo_module::{Command, ModuleEntry, NoteMsg, Reply, View};
+use oqo_module::{Command, NoteMsg, Reply};
 use std::io::BufWriter;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -53,12 +54,12 @@ pub struct Audio {
 }
 
 pub fn start_audio(
-    entry: &'static ModuleEntry,
+    track: &Track,
     buffer: u32,
     gain: f32,
 ) -> Result<(Audio, rtrb::Producer<Wire>), String> {
     let sr = audio::default_rate()?;
-    let (mut engine, shared) = Engine::new(sr as f32, 1, entry)?;
+    let (mut engine, shared) = track.engine(sr as f32)?;
     let (tx, mut rx) = rtrb::RingBuffer::<Wire>::new(4096);
     let (mut probe_tx, probes) = rtrb::RingBuffer::<Probe>::new(16384);
     let (mut reply_tx, replies) = rtrb::RingBuffer::<Reply>::new(64);
@@ -209,7 +210,7 @@ pub fn spawn_control(
 pub struct LiveFront {
     pub ctl: Arc<Control>,
     pub audio_shared: Arc<Shared>,
-    pub view: Box<dyn View>,
+    pub views: Views,
     pub n_params: usize,
     pub probes: rtrb::Consumer<Probe>,
     pub lat: Latency,
@@ -227,7 +228,7 @@ impl LiveFront {
     pub fn new(
         ctl: Arc<Control>,
         audio: &mut Audio,
-        view: Box<dyn View>,
+        views: Views,
         n_params: usize,
         device_line: String,
     ) -> (Self, rtrb::Consumer<Reply>) {
@@ -239,7 +240,7 @@ impl LiveFront {
             Self {
                 ctl,
                 audio_shared: audio.shared.clone(),
-                view,
+                views,
                 n_params,
                 probes,
                 lat: Latency::default(),
@@ -280,7 +281,7 @@ impl Frontend for LiveFront {
         let dt = t - self.last_t;
         self.last_t = t;
         self.clicks_now = session.clicks;
-        ui::build(&session, &snap, self.view.as_mut(), t as f64, dt, &hud)
+        ui::build_views(&session, &snap, &mut self.views, t as f64, dt, &hud)
     }
 
     fn wants_capture(&self) -> bool {

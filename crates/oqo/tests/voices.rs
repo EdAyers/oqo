@@ -92,11 +92,11 @@ fn shift_turns_env_into_settings_and_strips_drive_the_host_params() {
 
 #[test]
 fn settings_is_a_shift_layer_not_a_ring_page_and_shift_arrows_reach_it() {
-    // ←/→ never lands on SETTINGS (the shift layer of ENV)
+    // ←/→ never lands on SETTINGS (the shift layer of ENV) or SONG (shift+→ twice)
     let s = Session::new(oqo_mod_saw::ENTRY.desc);
     assert_eq!(
         s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-        ["FILTER", "OSC", "ENV", "SETTINGS"]
+        ["FILTER", "OSC", "ENV", "SONG", "SETTINGS"]
     );
     assert_eq!(s.ring_len(), 3);
     // shift+→ jumps to the host pages from anywhere

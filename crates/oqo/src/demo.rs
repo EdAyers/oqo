@@ -131,6 +131,44 @@ pub fn events() -> Vec<InputEvent> {
     b.evs
 }
 
+/// The sequencer session (~9.3 s), for a track with `--shape chord --play arp`
+/// on the saw: hold a key (a chord arpeggiated in key at 120 BPM), turn to the
+/// CHORD page and set SIZE (triad), to ARP and set RATE, play a chord, LATCH it with
+/// Space and let go of the key, go to SONG (shift+arrows) and change the tempo
+/// mid-arp, unlatch, then a ctrl-modified key (7th, sus4 on top of the strips).
+pub fn seq_events() -> Vec<InputEvent> {
+    let mut b = Builder::default();
+    b.key(100.0, Key::Z, true);
+    b.key(2100.0, Key::Z, false);
+    // pages: FILTER OSC ENV CHORD PLAY ARP
+    for k in 0..3 {
+        b.tap(2200.0 + k as f64 * 60.0, Key::Right, 30.0);
+    }
+    b.drag(2500.0, 300.0, &[(1, 0.1, 0.1)], &[(1, 0.1, 0.35)]); // SIZE: dyad, then TRIAD
+    b.tap(3000.0, Key::Right, 30.0);
+    b.tap(3060.0, Key::Right, 30.0);
+    b.drag(3200.0, 300.0, &[(2, 0.1, 0.1)], &[(2, 0.1, 0.3)]); // RATE -> 1/8
+    b.key(3600.0, Key::Z, true);
+    b.tap(4000.0, Key::Space, 60.0); // LATCH on
+    b.key(5600.0, Key::Z, false); // latched: the arp keeps going
+    // shift+right twice: ENV, then SONG
+    b.key(6400.0, Key::LeftShift, true);
+    b.tap(6450.0, Key::Right, 30.0);
+    b.tap(6520.0, Key::Right, 30.0);
+    b.key(6600.0, Key::LeftShift, false);
+    b.drag(6900.0, 300.0, &[(3, 0.1, 0.1)], &[(3, 0.1, 0.5)]); // TEMPO -> ~140
+    // back to the ARP page: unlatch
+    b.tap(7300.0, Key::Left, 30.0);
+    b.tap(7500.0, Key::Space, 60.0);
+    // a ctrl-modified key: a 7th chord on top of whatever the strips say
+    b.key(8000.0, Key::LeftControl, true);
+    b.key(8050.0, Key::X, true);
+    b.key(9250.0, Key::X, false);
+    b.key(9300.0, Key::LeftControl, false);
+    b.evs.sort_by_key(|e| e.t().0);
+    b.evs
+}
+
 pub fn to_jsonl(evs: &[InputEvent]) -> Vec<u8> {
     let mut w = LogWriter::new(Vec::new()).unwrap();
     for e in evs {

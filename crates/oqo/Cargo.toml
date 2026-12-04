@@ -20,4 +20,6 @@ rtrb = "0.4.1"
 wgpu = "24"
 
 [dev-dependencies]
+oqo-mod-arp = { path = "../oqo-mod-arp" }
+oqo-mod-chord = { path = "../oqo-mod-chord" }
 png = "0.17"

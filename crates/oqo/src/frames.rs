@@ -2,6 +2,7 @@
 //! offscreen → PNG. The same scene function the window uses; the module's view
 //! instance persists across frames (so views may animate), driven by log time.
 
+use crate::Track;
 use crate::replay::Snap;
 use crate::ui::{self, Hud};
 use oqo_gfx::{Renderer, headless_device, write_png};
@@ -11,7 +12,16 @@ use std::path::{Path, PathBuf};
 /// One PNG per snapshot into `dir`. `Ok(None)` when there is no GPU adapter.
 pub fn render_frames(
     snaps: &[Snap],
-    entry: &ModuleEntry,
+    entry: &'static ModuleEntry,
+    dir: &Path,
+    size: (u32, u32),
+) -> std::io::Result<Option<Vec<(PathBuf, f64)>>> {
+    render_track_frames(snaps, &Track::new(entry), dir, size)
+}
+
+pub fn render_track_frames(
+    snaps: &[Snap],
+    track: &Track,
     dir: &Path,
     (w, h): (u32, u32),
 ) -> std::io::Result<Option<Vec<(PathBuf, f64)>>> {
@@ -20,17 +30,17 @@ pub fn render_frames(
     };
     std::fs::create_dir_all(dir)?;
     let mut r = Renderer::new(d, q, wgpu::TextureFormat::Rgba8Unorm, w, h);
-    let mut view = (entry.view)();
+    let mut views = track.views();
     let hud = Hud {
         lines: vec!["replay".into()],
     };
     let mut out = Vec::new();
     let mut prev = 0.0;
     for (i, s) in snaps.iter().enumerate() {
-        let scene = ui::build(
+        let scene = ui::build_views(
             &s.session,
             &s.snapshot,
-            view.as_mut(),
+            &mut views,
             s.secs,
             (s.secs - prev) as f32,
             &hud,

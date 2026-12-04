@@ -10,10 +10,66 @@ pub mod replay;
 pub mod session;
 pub mod ui;
 
+use oqo_engine::{Engine, Shared};
 use oqo_module::ModuleEntry;
+use std::sync::Arc;
 
 /// The instrument oqo starts with (the module registry arrives with M2/M7).
 pub static DEFAULT_MODULE: ModuleEntry = oqo_mod_saw::ENTRY;
+
+/// Seed of the (only) track: every random choice in a module derives from it,
+/// so live runs, replays and the harness agree.
+pub const TRACK_SEED: u64 = 1;
+
+/// One track as the app builds it: an instrument and the two sequencer slots
+/// before it (shape, then play; `None` = empty = pass-through). Everything that
+/// has to agree about the track (session pages, engine, views) is made from this.
+#[derive(Clone, Copy)]
+pub struct Track {
+    pub inst: &'static ModuleEntry,
+    pub seqs: [Option<&'static ModuleEntry>; 2],
+}
+
+impl Track {
+    pub fn new(inst: &'static ModuleEntry) -> Self {
+        Track {
+            inst,
+            seqs: [None, None],
+        }
+    }
+
+    pub fn with_seqs(
+        inst: &'static ModuleEntry,
+        shape: Option<&'static ModuleEntry>,
+        play: Option<&'static ModuleEntry>,
+    ) -> Self {
+        Track {
+            inst,
+            seqs: [shape, play],
+        }
+    }
+
+    pub fn session(&self) -> session::Session {
+        session::Session::with_sequencers(self.inst.desc, self.seqs.map(|s| s.map(|e| e.desc)))
+    }
+
+    pub fn engine(&self, sample_rate: f32) -> Result<(Engine, Arc<Shared>), String> {
+        let (mut e, shared) = Engine::new(sample_rate, TRACK_SEED, self.inst)?;
+        for (i, s) in self.seqs.iter().enumerate() {
+            if let Some(s) = s {
+                e.set_sequencer(i, s, TRACK_SEED)?;
+            }
+        }
+        Ok((e, shared))
+    }
+
+    pub fn views(&self) -> ui::Views {
+        ui::Views {
+            inst: (self.inst.view)(),
+            seq: self.seqs.map(|s| s.map(|e| (e.view)())),
+        }
+    }
+}
 
 pub fn load_log(path: &std::path::Path) -> std::io::Result<Vec<oqo_io::InputEvent>> {
     let f = std::io::BufReader::new(std::fs::File::open(path)?);

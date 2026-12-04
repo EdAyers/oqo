@@ -3,6 +3,7 @@
 //! stamped `at = round((t - t0) × sr)`, never earlier than the previous one
 //! (touch timestamps come from the device clock, keys from arrival).
 
+use crate::Track;
 use crate::session::Session;
 use oqo_engine::{Engine, Snapshot};
 use oqo_io::InputEvent;
@@ -47,6 +48,8 @@ pub struct Replay {
     pub session: Session,
     pub snaps: Vec<Snap>,
     pub dropped: (u32, u32),
+    /// What reached the instrument after the sequencers: `(sample, message)`.
+    pub tap: Vec<(u64, NoteMsg)>,
 }
 
 pub struct Options {
@@ -66,9 +69,14 @@ impl Default for Options {
 }
 
 pub fn run(events: &[InputEvent], entry: &'static ModuleEntry, sr: u32, opt: &Options) -> Replay {
-    let (mut engine, shared) = Engine::new(sr as f32, 1, entry).expect("engine");
-    let n_params = entry.desc.params.len();
-    let mut session = Session::new(entry.desc);
+    run_track(events, &Track::new(entry), sr, opt)
+}
+
+pub fn run_track(events: &[InputEvent], track: &Track, sr: u32, opt: &Options) -> Replay {
+    let (mut engine, shared) = track.engine(sr as f32).expect("engine");
+    let n_params = track.inst.desc.params.len();
+    engine.enable_tap(1 << 16);
+    let mut session = track.session();
     let t0 = events.first().map_or(0, |e| e.t().0);
     let (mut left, mut right) = (Vec::new(), Vec::new());
     let mut sent = Vec::new();
@@ -151,6 +159,7 @@ pub fn run(events: &[InputEvent], entry: &'static ModuleEntry, sr: u32, opt: &Op
         session,
         snaps,
         dropped,
+        tap: engine.tap().to_vec(),
     }
 }
 

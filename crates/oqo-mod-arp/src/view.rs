@@ -66,14 +66,25 @@ impl View for ArpView {
                 0.5
             };
             let y = 12 + ((1.0 - u) * (dh - 28) as f32) as i32;
-            let lit = i == head && w[tel::SOUNDING] > 0.0;
-            let level = 0.35 + 0.65 * self.trail[i.min(15)];
+            let lit = i == head;
+            let sounding = w[tel::SOUNDING] > 0.0;
+            let level = 0.5 + 0.5 * self.trail[i.min(15)];
             let r = if lit { 4.2 } else { 2.6 };
             for dy in -5..=5i32 {
                 for dx in -10..=10i32 {
                     let rr = ((dx as f32 * 0.5).powi(2) + (dy as f32).powi(2)).sqrt();
                     if rr <= r && (lit || rr > r - 1.6 || self.trail[i.min(15)] > 0.3) {
-                        canvas.dot(x + dx, y + dy, if lit { 1.0 } else { level });
+                        canvas.dot(
+                            x + dx,
+                            y + dy,
+                            if lit && sounding {
+                                1.0
+                            } else if lit {
+                                0.7
+                            } else {
+                                level
+                            },
+                        );
                     }
                 }
             }

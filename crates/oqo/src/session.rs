@@ -4,18 +4,23 @@
 //! live control thread, offline replay and the tests all run exactly this.
 //!
 //! Key map: three letter rows are the isomorphic grid (Z row lowest; key right
-//! = +1 degree, row up = +3 degrees). ←/→ turn the page (engine pages, then the
-//! host's ENV page). Holding shift turns the ENV page into SETTINGS (mode, glide,
-//! voices, bend), OP-1 style; shift+←/→ jumps to the host pages from anywhere. A
-//! module with no host envelope has SETTINGS as an ordinary last page. ctrl/opt
-//! are note modifiers, cmd never plays. Esc toggles trackpad
+//! = +1 degree, row up = +3 degrees). ←/→ turn the page: the instrument's engine
+//! pages, the host's ENV page, then the pages of the shape and play sequencers (if
+//! any). Holding shift turns the ENV page into SETTINGS (mode, glide, voices,
+//! bend), OP-1 style; shift+←/→ jumps to the host pages from anywhere: ENV, then
+//! SONG (tempo, key, scale). A module with no host envelope has SETTINGS as an
+//! ordinary last page. ctrl/opt are note modifiers (chord mode reads them), cmd
+//! never plays. Space is the trackpad click for now (the module action of the
+//! current page: the arp's LATCH); Tab taps the tempo. Esc toggles trackpad
 //! capture, cmd-q quits, Backspace resets the page. Caps Lock/F13 are never bound.
 
-use oqo_engine::host_params::{HOST_PARAMS, defaults_norm, host_pages};
+use oqo_engine::host_params::{
+    HOST_PARAMS, KEY, SCALE, SONG_PAGE, TEMPO, defaults_norm, host_pages, song_scale,
+};
 use oqo_io::{InputEvent, Key, Nanos, Touch, TouchFrame, TouchPhase};
 use oqo_module::{
-    Command, KeyLayout, Kind, Mods, ModuleDesc, NoteId, NoteMsg, PageDesc, ParamAddr, ParamDesc,
-    ParamKind, Scale, Slot,
+    ActionPhase, Command, KeyLayout, Kind, Mods, ModuleDesc, NoteId, NoteMsg, PageDesc, ParamAddr,
+    ParamDesc, ParamKind, Scale, Slot,
 };
 
 /// C natural minor from C3: a 7-note scale, so a row up (+3 degrees) is a fourth.
@@ -40,22 +45,39 @@ pub struct Page {
     pub params: &'static [u8],
 }
 
-pub fn pages_of(desc: &'static ModuleDesc) -> Vec<Page> {
-    let mut v: Vec<Page> = desc
-        .pages
-        .iter()
-        .map(|p: &PageDesc| Page {
+/// The two sequencer slots' modules (shape, then play); `None` = empty = pass-through.
+pub type SeqDescs = [Option<&'static ModuleDesc>; 2];
+
+/// Page order: instrument pages, ENV, shape pages, play pages, SONG, SETTINGS.
+/// SETTINGS stays last (it is the shift layer of ENV); SONG sits just before it.
+pub fn pages_of(desc: &'static ModuleDesc, seqs: SeqDescs) -> Vec<Page> {
+    let page = |slot: Slot| {
+        move |p: &PageDesc| Page {
             title: p.title,
-            slot: Slot::Instrument,
+            slot,
             params: p.params,
-        })
-        .collect();
-    v.extend(host_pages(desc).into_iter().map(|p| Page {
-        title: p.title,
-        slot: Slot::Host,
-        params: p.params,
-    }));
+        }
+    };
+    let mut v: Vec<Page> = desc.pages.iter().map(page(Slot::Instrument)).collect();
+    let host = host_pages(desc);
+    let (settings, env) = match host.split_last() {
+        Some((last, rest)) => (Some(last), rest),
+        None => (None, &[][..]),
+    };
+    v.extend(env.iter().map(|p| page(Slot::Host)(p)));
+    for (i, d) in seqs.iter().enumerate() {
+        if let Some(d) = d {
+            v.extend(d.pages.iter().map(page(Slot::Sequencer(i as u8))));
+        }
+    }
+    v.push(page(Slot::Host)(&SONG_PAGE));
+    v.extend(settings.map(|p| page(Slot::Host)(p)));
     v
+}
+
+/// Is this the host's SONG page (tempo, key, scale)?
+pub fn is_song(p: &Page) -> bool {
+    p.slot == Slot::Host && p.params.first() == Some(&(TEMPO as u8))
 }
 
 /// Is this the host's ENV page (the one shift turns into SETTINGS)?
@@ -81,6 +103,7 @@ struct HeldNote {
 #[derive(Clone)]
 pub struct Session {
     pub desc: &'static ModuleDesc,
+    pub seqs: SeqDescs,
     pub pages: Vec<Page>,
     /// The page ←/→ is on (an index into `pages`); [`Session::page`] is what is shown.
     pub page: usize,
@@ -89,8 +112,15 @@ pub struct Session {
     /// keep a fractional accumulator here).
     pub norm: Vec<f32>,
     pub host_norm: Vec<f32>,
+    /// Base values of the sequencer slots' params.
+    pub seq_norm: [Vec<f32>; 2],
     sent: Vec<f32>,
     host_sent: Vec<f32>,
+    seq_sent: [Vec<f32>; 2],
+    /// Tap-tempo: recent tap times.
+    taps: Vec<Nanos>,
+    /// Where the held click (Space) went, so its release goes there too.
+    click: Option<Slot>,
     /// Does the trackpad belong to oqo (Esc toggles)?
     pub captured: bool,
     /// cmd-q seen.
@@ -113,15 +143,29 @@ pub struct Session {
 
 impl Session {
     pub fn new(desc: &'static ModuleDesc) -> Self {
+        Self::with_sequencers(desc, [None, None])
+    }
+
+    pub fn with_sequencers(desc: &'static ModuleDesc, seqs: SeqDescs) -> Self {
         let norm: Vec<f32> = desc.params.iter().map(ParamDesc::default_norm).collect();
         let host_norm = defaults_norm(desc);
+        let seq_norm: [Vec<f32>; 2] = std::array::from_fn(|i| {
+            seqs[i].map_or(Vec::new(), |d| {
+                d.params.iter().map(ParamDesc::default_norm).collect()
+            })
+        });
         Self {
             desc,
-            pages: pages_of(desc),
+            seqs,
+            pages: pages_of(desc, seqs),
             page: 0,
             scale: DEFAULT_SCALE,
             sent: norm.clone(),
             host_sent: host_norm.clone(),
+            seq_sent: seq_norm.clone(),
+            seq_norm,
+            taps: Vec::new(),
+            click: None,
             norm,
             host_norm,
             captured: true,
@@ -150,10 +194,17 @@ impl Session {
         self.pages.iter().position(is_env)
     }
 
-    /// Pages ←/→ cycles through: everything except SETTINGS when it is the shift
-    /// layer of an ENV page.
+    /// Indices (into `pages`) that ←/→ cycles through: everything except SONG
+    /// and, when it is the shift layer of an ENV page, SETTINGS.
+    pub fn ring(&self) -> Vec<usize> {
+        let has_env = self.env_index().is_some();
+        (0..self.pages.len())
+            .filter(|&i| !is_song(&self.pages[i]) && !(has_env && i + 1 == self.pages.len()))
+            .collect()
+    }
+
     pub fn ring_len(&self) -> usize {
-        self.pages.len() - usize::from(self.env_index().is_some())
+        self.ring().len()
     }
 
     /// Index (into `pages`) of the page shown: the current one, or SETTINGS while
@@ -173,16 +224,26 @@ impl Session {
     /// The param (descriptor, base norm) on strip `i` of the current page.
     pub fn strip(&self, i: usize) -> Option<(&'static ParamDesc, f32)> {
         let pg = self.page();
-        let idx = *pg.params.get(i)? as usize;
-        Some(match pg.slot {
-            Slot::Host => (&HOST_PARAMS[idx], self.host_norm[idx]),
-            _ => (&self.desc.params[idx], self.norm[idx]),
-        })
+        let idx = *pg.params.get(i)? as u16;
+        Some((self.desc_of(pg.slot, idx), self.base_norm(pg.slot, idx)))
+    }
+
+    fn base_norm(&self, slot: Slot, param: u16) -> f32 {
+        let p = param as usize;
+        match slot {
+            Slot::Host => self.host_norm[p],
+            Slot::Sequencer(i) => self.seq_norm[i as usize & 1][p],
+            _ => self.norm[p],
+        }
     }
 
     fn bank(&mut self, slot: Slot) -> (&mut Vec<f32>, &mut Vec<f32>) {
         match slot {
             Slot::Host => (&mut self.host_norm, &mut self.host_sent),
+            Slot::Sequencer(i) => (
+                &mut self.seq_norm[i as usize & 1],
+                &mut self.seq_sent[i as usize & 1],
+            ),
             _ => (&mut self.norm, &mut self.sent),
         }
     }
@@ -190,6 +251,11 @@ impl Session {
     fn desc_of(&self, slot: Slot, param: u16) -> &'static ParamDesc {
         match slot {
             Slot::Host => &HOST_PARAMS[param as usize],
+            Slot::Sequencer(i) => {
+                &self.seqs[i as usize & 1]
+                    .expect("page of an empty slot")
+                    .params[param as usize]
+            }
             _ => &self.desc.params[param as usize],
         }
     }
@@ -234,6 +300,16 @@ impl Session {
         }
         self.n_keys += 1;
         if !down {
+            if key == Key::Space
+                && let Some(slot) = self.click.take()
+            {
+                out.push(Command::Action {
+                    track: 0,
+                    slot,
+                    phase: ActionPhase::Release,
+                    at: None,
+                });
+            }
             self.note_off(key, out);
             return;
         }
@@ -252,26 +328,77 @@ impl Session {
                 self.strip_active = [false; STRIPS];
             }
             Key::Left | Key::Right if self.shift() => {
-                // shift+arrows: the host pages (ENV, shown as SETTINGS while shift is down)
-                if let Some(i) = self
-                    .env_index()
-                    .or_else(|| self.pages.iter().position(|p| p.slot == Slot::Host))
-                {
-                    self.page = i;
-                }
-            }
-            Key::Left | Key::Right => {
-                let n = self.ring_len();
-                let cur = self.page.min(n - 1);
-                self.page = if key == Key::Right {
-                    (cur + 1) % n
-                } else {
-                    (cur + n - 1) % n
+                // shift+arrows: the host pages. ENV (shown as SETTINGS while shift
+                // is down), then SONG; the same key again goes back and forth.
+                let first = self.env_index().or_else(|| {
+                    self.pages
+                        .iter()
+                        .position(|p| p.slot == Slot::Host && !is_song(p))
+                });
+                let song = self.pages.iter().position(is_song);
+                self.page = match (first, song) {
+                    (Some(f), Some(s)) if self.page == f => s,
+                    (Some(f), _) => f,
+                    (None, Some(s)) => s,
+                    _ => self.page,
                 };
             }
+            Key::Left | Key::Right => {
+                let ring = self.ring();
+                let n = ring.len();
+                // from a page outside the ring (SONG) the ring is re-entered at an end
+                self.page = match ring.iter().position(|&i| i == self.page) {
+                    Some(cur) if key == Key::Right => ring[(cur + 1) % n],
+                    Some(cur) => ring[(cur + n - 1) % n],
+                    None if key == Key::Right => ring[0],
+                    None => ring[n - 1],
+                };
+            }
+            Key::Space => {
+                let slot = match self.pages[self.page].slot {
+                    s @ Slot::Sequencer(_) => s,
+                    _ => Slot::Instrument,
+                };
+                self.click = Some(slot);
+                out.push(Command::Action {
+                    track: 0,
+                    slot,
+                    phase: ActionPhase::Press,
+                    at: None,
+                });
+            }
+            Key::Tab => self.tap(out),
             Key::Backspace => self.reset_page(out),
             _ if self.cmd_held() => {}
             _ => self.note_on(key, out),
+        }
+    }
+
+    /// Tap tempo: the mean of the last (up to 4) intervals between taps, taps
+    /// more than 2 s apart start over. Pure in the event times, so replays agree.
+    fn tap(&mut self, out: &mut Vec<Command>) {
+        let t = self.last_t;
+        if self
+            .taps
+            .last()
+            .is_some_and(|l| t.0.saturating_sub(l.0) > 2_000_000_000)
+        {
+            self.taps.clear();
+        }
+        self.taps.push(t);
+        if self.taps.len() > 5 {
+            self.taps.remove(0);
+        }
+        if self.taps.len() >= 2 {
+            let span = (self.taps[self.taps.len() - 1].0 - self.taps[0].0) as f64 / 1e9;
+            let bpm = 60.0 / (span / (self.taps.len() - 1) as f64);
+            let bpm = bpm.round().clamp(40.0, 240.0) as f32;
+            self.set_norm(
+                Slot::Host,
+                TEMPO as u16,
+                HOST_PARAMS[TEMPO].to_norm(bpm),
+                out,
+            );
         }
     }
 
@@ -380,6 +507,10 @@ impl Session {
             norm: q,
             at: None,
         });
+        if slot == Slot::Host && (param as usize == KEY || param as usize == SCALE) {
+            let idx = |i: usize| HOST_PARAMS[i].to_plain(self.host_norm[i]).round() as usize;
+            self.scale = song_scale(idx(KEY), idx(SCALE));
+        }
     }
 
     fn touch(&mut self, f: &TouchFrame, out: &mut Vec<Command>) {
@@ -416,10 +547,7 @@ impl Session {
                 self.strip_active[z] = true;
             }
             let d = self.desc_of(slot, param);
-            let cur = match slot {
-                Slot::Host => self.host_norm[param as usize],
-                _ => self.norm[param as usize],
-            };
+            let cur = self.base_norm(slot, param);
             let relative = match d.kind {
                 ParamKind::Cyclic { .. } => true,
                 ParamKind::Stepped { labels } => labels.len() > 8,
@@ -474,6 +602,7 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oqo_engine::host_params::HOST_PARAMS;
     use oqo_io::TouchFrame;
     use oqo_module::{Curve, EnvPolicy, ModuleDesc, VoiceSpec};
 
@@ -652,10 +781,10 @@ mod tests {
         // no ENV page; SETTINGS is an ordinary page, without a VOICES strip (one voice)
         assert_eq!(
             s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-            ["P", "SETTINGS"]
+            ["P", "SONG", "SETTINGS"]
         );
-        assert_eq!(s.ring_len(), 2);
-        assert_eq!(s.pages[1].params.len(), 3);
+        assert_eq!(s.ring_len(), 2, "SONG is reached with shift only");
+        assert_eq!(s.pages[2].params.len(), 3);
         let key = |k: Key| {
             InputEvent::Key(oqo_io::KeyEvent {
                 t: Nanos(1),
@@ -703,5 +832,141 @@ mod tests {
             !s.strip_active[0],
             "cutoff is not on this page, so no strip lights"
         );
+    }
+
+    fn key_ev(ms: u64, k: Key, down: bool) -> InputEvent {
+        InputEvent::Key(oqo_io::KeyEvent {
+            t: Nanos(ms * 1_000_000),
+            key: k,
+            down,
+        })
+    }
+
+    fn seq_session() -> Session {
+        Session::with_sequencers(
+            oqo_mod_saw::ENTRY.desc,
+            [
+                Some(oqo_mod_chord::ENTRY.desc),
+                Some(oqo_mod_arp::ENTRY.desc),
+            ],
+        )
+    }
+
+    #[test]
+    fn sequencer_pages_follow_env_and_song_hangs_off_shift() {
+        let mut s = seq_session();
+        let titles = |s: &Session| s.pages.iter().map(|p| p.title).collect::<Vec<_>>();
+        assert_eq!(
+            titles(&s),
+            [
+                "FILTER", "OSC", "ENV", "CHORD", "PLAY", "ARP", "SONG", "SETTINGS"
+            ]
+        );
+        // the ring skips SONG and SETTINGS
+        assert_eq!(s.ring(), [0, 1, 2, 3, 4, 5]);
+        let mut out = Vec::new();
+        let press = |s: &mut Session, out: &mut Vec<Command>, k: Key| {
+            s.feed(&key_ev(1, k, true), out);
+            s.feed(&key_ev(2, k, false), out);
+        };
+        for _ in 0..5 {
+            press(&mut s, &mut out, Key::Right);
+        }
+        assert_eq!((s.page().title, s.page().slot), ("ARP", Slot::Sequencer(1)));
+        press(&mut s, &mut out, Key::Right);
+        assert_eq!(s.page().title, "FILTER", "the ring wraps");
+        // shift+arrow: ENV, then SONG, then ENV again
+        s.feed(&key_ev(3, Key::LeftShift, true), &mut out);
+        press(&mut s, &mut out, Key::Right);
+        assert_eq!(s.pages[s.page].title, "ENV");
+        press(&mut s, &mut out, Key::Right);
+        assert_eq!(s.pages[s.page].title, "SONG");
+        s.feed(&key_ev(4, Key::LeftShift, false), &mut out);
+        // plain arrows re-enter the ring from SONG at either end
+        press(&mut s, &mut out, Key::Left);
+        assert_eq!(s.page().title, "ARP");
+        // a strip on a sequencer page sends a SetParam for that slot
+        out.clear();
+        s.feed(&frame(0, 0.1, 0.1, TouchPhase::Began), &mut out);
+        s.feed(&frame(8, 0.1, 0.9, TouchPhase::Touching), &mut out);
+        assert!(matches!(
+            out.last(),
+            Some(Command::SetParam { addr, .. }) if addr.slot == Slot::Sequencer(1) && addr.param == 0
+        ));
+    }
+
+    #[test]
+    fn space_clicks_the_current_modules_action_and_releases_it() {
+        let mut s = seq_session();
+        let mut out = Vec::new();
+        for _ in 0..5 {
+            s.feed(&key_ev(1, Key::Right, true), &mut out);
+            s.feed(&key_ev(2, Key::Right, false), &mut out);
+        }
+        out.clear();
+        s.feed(&key_ev(10, Key::Space, true), &mut out);
+        s.feed(&key_ev(20, Key::Space, false), &mut out);
+        let want = [ActionPhase::Press, ActionPhase::Release];
+        let got: Vec<_> = out
+            .iter()
+            .map(|c| match c {
+                Command::Action { slot, phase, .. } => {
+                    assert_eq!(*slot, Slot::Sequencer(1));
+                    *phase
+                }
+                _ => panic!(),
+            })
+            .collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn tap_tempo_averages_the_intervals_and_restarts_after_a_pause() {
+        let mut s = Session::new(&DESC);
+        let mut out = Vec::new();
+        let tempo = |out: &[Command]| {
+            out.iter().rev().find_map(|c| match c {
+                Command::SetParam { addr, norm, .. } if addr.param as usize == TEMPO => {
+                    Some(HOST_PARAMS[TEMPO].to_plain(*norm))
+                }
+                _ => None,
+            })
+        };
+        // four taps 0.48 s apart = 125 BPM; 0.4 s apart = 150
+        for (i, ms) in [0u64, 480, 960, 1440].into_iter().enumerate() {
+            s.feed(&key_ev(ms, Key::Tab, true), &mut out);
+            s.feed(&key_ev(ms + 20, Key::Tab, false), &mut out);
+            if i == 0 {
+                assert_eq!(tempo(&out), None, "one tap is not a tempo");
+            }
+        }
+        assert_eq!(tempo(&out).map(f32::round), Some(125.0));
+        out.clear();
+        for ms in [10_000u64, 10_400, 10_800] {
+            s.feed(&key_ev(ms, Key::Tab, true), &mut out);
+            s.feed(&key_ev(ms + 20, Key::Tab, false), &mut out);
+        }
+        assert_eq!(tempo(&out).map(f32::round), Some(150.0));
+    }
+
+    #[test]
+    fn key_and_scale_strips_move_the_grid_scale() {
+        let mut s = seq_session();
+        let mut out = Vec::new();
+        // SONG: strip 1 = KEY (12 choices, relative), strip 2 = SCALE (8, absolute zones)
+        s.feed(&key_ev(1, Key::LeftShift, true), &mut out);
+        for ms in [2, 4] {
+            s.feed(&key_ev(ms, Key::Right, true), &mut out);
+            s.feed(&key_ev(ms + 1, Key::Right, false), &mut out);
+        }
+        s.feed(&key_ev(6, Key::LeftShift, false), &mut out);
+        assert_eq!(s.page().title, "SONG");
+        assert_eq!(s.scale, DEFAULT_SCALE);
+        s.feed(&frame(10, 0.6, 0.06, TouchPhase::Began), &mut out); // SCALE zone 0 = MAJOR
+        s.feed(&frame(18, 0.6, 0.06, TouchPhase::Touching), &mut out);
+        assert_eq!(s.scale, song_scale(0, 0));
+        assert_eq!(s.scale.len(), 7);
+        s.feed(&frame(26, 0.6, 0.94, TouchPhase::Touching), &mut out); // last zone = CHROMATIC
+        assert_eq!(s.scale.len(), 12);
     }
 }

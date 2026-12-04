@@ -9,7 +9,7 @@
 //! ```
 
 use crate::host_stage;
-use crate::session::{STRIPS, Session, is_env};
+use crate::session::{STRIPS, Session, is_env, is_song};
 use oqo_engine::Snapshot;
 use oqo_gfx::scene::{COLS, Cell, ROWS, Scene, put, set_dot};
 use oqo_io::Key;
@@ -87,6 +87,7 @@ pub fn format_value(d: &ParamDesc, v: f32) -> String {
         Unit::Percent => format!("{:.0}%", v * 100.0),
         Unit::Ratio => format!("{v:.1}x"),
         Unit::Beats => format!("{v:.2}b"),
+        Unit::Bpm => format!("{v:.0}bpm"),
         _ => match d.kind {
             ParamKind::Bipolar { .. } => format!("{v:+.2}"),
             _ => format!("{v:.2}"),
@@ -101,7 +102,25 @@ fn max_voices(s: &Session) -> usize {
     }
 }
 
+/// The view halves of a track: the instrument's and the two sequencer slots'.
+pub struct Views {
+    pub inst: Box<dyn View>,
+    pub seq: [Option<Box<dyn View>>; 2],
+}
+
 /// `time`/`dt`: the view's own clock (seconds), not audio time.
+pub fn build_views(
+    s: &Session,
+    snap: &Snapshot,
+    views: &mut Views,
+    time: f64,
+    dt: f32,
+    hud: &Hud,
+) -> Scene {
+    build_inner(s, snap, views.inst.as_mut(), &mut views.seq, time, dt, hud)
+}
+
+/// A track with no sequencer views (sequencer pages stay blank).
 pub fn build(
     s: &Session,
     snap: &Snapshot,
@@ -110,11 +129,29 @@ pub fn build(
     dt: f32,
     hud: &Hud,
 ) -> Scene {
+    build_inner(s, snap, view, &mut [None, None], time, dt, hud)
+}
+
+fn build_inner(
+    s: &Session,
+    snap: &Snapshot,
+    view: &mut dyn View,
+    seq_views: &mut [Option<Box<dyn View>>; 2],
+    time: f64,
+    dt: f32,
+    hud: &Hud,
+) -> Scene {
     let mut cells = vec![Cell::default(); COLS * ROWS];
     let mode = if s.captured { MODE_PLAY } else { MODE_RELEASED };
 
     // header
-    put(&mut cells, 2, 1, &format!("oqo  {}", s.desc.name), 1.0);
+    // the signal path: keys, then the sequencer slots that are filled, then the instrument
+    let mut chain = String::from("oqo  ");
+    for d in s.seqs.iter().flatten() {
+        chain += &format!("{} > ", d.name);
+    }
+    chain += s.desc.name;
+    put(&mut cells, 2, 1, &chain, 1.0);
     put(
         &mut cells,
         COLS - 38,
@@ -128,10 +165,17 @@ pub fn build(
     );
     put(&mut cells, 2, 2, &"=".repeat(COLS - 4), 0.3);
     let mut x = 2;
-    for (i, p) in s.pages.iter().take(s.ring_len()).enumerate() {
+    let ring = s.ring();
+    // SONG is outside the ring: it shows only while you are on it
+    let shown: Vec<usize> = ring
+        .iter()
+        .copied()
+        .chain((!ring.contains(&s.page)).then_some(s.page))
+        .collect();
+    for i in shown {
         let on = i == s.page;
         // holding shift on ENV shows SETTINGS in its place
-        let title = if on { s.page().title } else { p.title };
+        let title = if on { s.page().title } else { s.pages[i].title };
         let label = if on {
             format!("[{title}]")
         } else {
@@ -144,9 +188,17 @@ pub fn build(
     // stage: the module's own drawing
     {
         let (x0, y0, w, h) = STAGE;
+        let page = s.page();
+        let (params, telemetry) = match page.slot {
+            Slot::Sequencer(i) => {
+                let q = &snap.seq[i as usize & 1];
+                (&q.params, &q.telemetry)
+            }
+            _ => (&snap.params, &snap.module),
+        };
         let ctx = ViewCtx {
-            params: &snap.params,
-            telemetry: &snap.module,
+            params,
+            telemetry,
             host: &snap.host,
             time,
             dt,
@@ -158,10 +210,15 @@ pub fn build(
             w,
             h,
         };
-        let page = s.page();
-        if page.slot == Slot::Host {
-            // ENV and SETTINGS are the same for every module: the host draws them
-            if is_env(page) {
+        if let Slot::Sequencer(i) = page.slot {
+            if let Some(v) = seq_views[i as usize & 1].as_mut() {
+                v.draw(&ctx, &mut c);
+            }
+        } else if page.slot == Slot::Host {
+            // ENV, SETTINGS and SONG are the same for every module: the host draws them
+            if is_song(page) {
+                host_stage::song_stage(&mut c, &snap.host_params, &snap.host);
+            } else if is_env(page) {
                 host_stage::env_stage(&mut c, &snap.host_params, &snap.host);
             } else {
                 host_stage::settings_stage(&mut c, &snap.host_params, &snap.host, max_voices(s));
@@ -207,14 +264,12 @@ pub fn build(
         &mut cells,
         2,
         ROWS - 1,
-        "z a q keys  <- -> page  shift: settings  bksp reset page  esc trackpad  cmd-q quit",
+        "z a q keys  <- -> page  shift: settings, song  space click  tab tempo  bksp reset  esc pad",
         0.3,
     );
-    Scene {
-        cells,
-        mode,
-        pulse: 0.0,
-    }
+    // the beat pulses on the screen edge, brightest on the beat
+    let pulse = (1.0 - snap.host.beat.max(0.0).fract()).powi(3);
+    Scene { cells, mode, pulse }
 }
 
 type Rect = (usize, usize, usize, usize);

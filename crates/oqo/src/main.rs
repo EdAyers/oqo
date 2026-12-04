@@ -3,15 +3,15 @@
 //!   just run                         windowed instrument (Esc grabs/releases the trackpad, cmd-q quits)
 //!   just run --fullscreen            fullscreen
 //!   flags: --module <id> (any registered module, default saw; `oqo modules` lists them)
+//!          --shape <id> --play <id> (sequencers before the instrument: keys > shape > play > instrument; e.g. --shape chord --play arp)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
-//!   oqo synth <out.jsonl>            write the deterministic demo session (the test fixture)
+//!   oqo synth <out.jsonl> [--seq]    write the deterministic demo session (the test fixture); --seq: the chord > arp one
 //!   oqo modules                      list the registered modules
 //!   oqo unlock                       re-couple the cursor (panic button)
 
 use oqo::live::{self, Control, LiveFront};
 use oqo::replay::{self, Options};
-use oqo::session::Session;
 use oqo::{demo, frames};
 use oqo_edge::clock;
 use oqo_edge::cursor;
@@ -76,8 +76,14 @@ fn main() {
 }
 
 fn cmd_synth(a: &mut Args) -> Result<(), String> {
-    let out = a.0.first().ok_or("usage: synth <out.jsonl>")?;
-    std::fs::write(out, demo::to_jsonl(&demo::events())).map_err(|e| e.to_string())?;
+    let seq = a.flag("--seq");
+    let out = a.0.first().ok_or("usage: synth <out.jsonl> [--seq]")?;
+    let evs = if seq {
+        demo::seq_events()
+    } else {
+        demo::events()
+    };
+    std::fs::write(out, demo::to_jsonl(&evs)).map_err(|e| e.to_string())?;
     println!("wrote {out}");
     Ok(())
 }
@@ -95,8 +101,35 @@ fn pick_module(a: &mut Args) -> Result<&'static oqo_module::ModuleEntry, String>
     }
 }
 
+/// The track from `--module` (instrument), `--shape` and `--play` (sequencers).
+fn pick_track(a: &mut Args) -> Result<oqo::Track, String> {
+    let inst = pick_module(a)?;
+    let mut seq = |flag: &str| -> Result<Option<&'static oqo_module::ModuleEntry>, String> {
+        match a.opt::<String>(flag) {
+            None => Ok(None),
+            Some(id) => {
+                let e = oqo_modules::find(&id).ok_or_else(|| {
+                    format!(
+                        "no module {id:?}; registered: {}",
+                        oqo_modules::ids().join(", ")
+                    )
+                })?;
+                if e.desc.kind != oqo_module::Kind::Sequencer {
+                    return Err(format!(
+                        "{id} is not a sequencer, so it cannot go in {flag}"
+                    ));
+                }
+                Ok(Some(e))
+            }
+        }
+    };
+    let shape = seq("--shape")?;
+    let play = seq("--play")?;
+    Ok(oqo::Track::with_seqs(inst, shape, play))
+}
+
 fn cmd_replay(a: &mut Args) -> Result<(), String> {
-    let module = pick_module(a)?;
+    let track = pick_track(a)?;
     let wav: Option<PathBuf> = a.opt("--wav");
     let png_dir: Option<PathBuf> = a.opt("--png-dir");
     let every: f64 = a.opt("--png-every").unwrap_or(0.5);
@@ -109,9 +142,9 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
         a.0.first()
             .ok_or("usage: replay <log.jsonl> [--wav f] [--png-dir d]")?;
     let events = oqo::load_log(std::path::Path::new(log)).map_err(|e| e.to_string())?;
-    let rp = replay::run(
+    let rp = replay::run_track(
         &events,
-        module,
+        &track,
         replay::SAMPLE_RATE,
         &Options {
             chunk: 256,
@@ -155,7 +188,9 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
         println!("wrote {}", p.display());
     }
     if let Some(d) = png_dir {
-        match frames::render_frames(&rp.snaps, module, &d, (w, h)).map_err(|e| e.to_string())? {
+        match frames::render_track_frames(&rp.snaps, &track, &d, (w, h))
+            .map_err(|e| e.to_string())?
+        {
             Some(fr) => println!("wrote {} frames to {}", fr.len(), d.display()),
             None => println!("no GPU adapter: no frames written"),
         }
@@ -164,7 +199,7 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
 }
 
 fn cmd_play(a: &mut Args) -> Result<(), String> {
-    let module = pick_module(a)?;
+    let track = pick_track(a)?;
     let fullscreen = a.flag("--fullscreen");
     let secs: Option<f64> = a.opt("--secs");
     let buffer: u32 = a.opt("--buffer").unwrap_or(64);
@@ -179,13 +214,13 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
         eprintln!("warning: Bluetooth output adds ~150ms+ latency; use built-in or wired");
     }
 
-    let (mut audio, ring_tx) = live::start_audio(module, buffer, vol)?;
+    let (mut audio, ring_tx) = live::start_audio(&track, buffer, vol)?;
     let device_line = format!(
         "{} {}Hz buf {}",
         audio.out.device_name, audio.out.sample_rate, buffer
     );
     let ctl = Arc::new(Control {
-        session: Mutex::new(Session::new(module.desc)),
+        session: Mutex::new(track.session()),
         stats: Mutex::new(Default::default()),
         stop: Default::default(),
     });
@@ -218,8 +253,8 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     let (mut front, mut replies) = LiveFront::new(
         ctl.clone(),
         &mut audio,
-        (module.view)(),
-        module.desc.params.len(),
+        track.views(),
+        track.inst.desc.params.len(),
         device_line,
     );
     front.haptics = haptics;

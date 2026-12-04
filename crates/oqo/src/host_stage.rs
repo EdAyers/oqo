@@ -5,8 +5,8 @@
 
 use crate::ui::format_value;
 use oqo_engine::host_params::{
-    BEND, BEND_RANGES, ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, GLIDE, HOST_PARAMS, MODE,
-    MODE_LEGATO, MODE_MONO, VOICES,
+    BEND, BEND_RANGES, ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, GLIDE, HOST_PARAMS, KEY,
+    MODE, MODE_LEGATO, MODE_MONO, SCALE, SCALES, TEMPO, VOICES,
 };
 use oqo_module::{Canvas, HostTelemetry, VoiceTel};
 
@@ -232,6 +232,90 @@ pub fn settings_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry, max_
     c.text(cw.saturating_sub(btxt.len()), 0, &btxt, 0.35);
 }
 
+const NOTE_NAMES: [&str; 12] = [
+    "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+];
+
+/// SONG: the clock and the key. The 12 pitch classes as columns, the ones in
+/// the scale standing tall (the key's root tallest), and four beat lamps for the
+/// bar that light up on the beat. Same numbers the engine is using.
+pub fn song_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry) {
+    let (cw, ch) = c.size();
+    if cw < 40 || ch < 7 {
+        return;
+    }
+    let (w, h) = (cw as i32 * 2, ch as i32 * 4);
+    let tempo = val(hp, TEMPO).round();
+    let key = (val(hp, KEY).round() as usize).min(11);
+    let scale = (val(hp, SCALE).round() as usize).min(SCALES.len() - 1);
+    let mask = SCALES[scale];
+    let labels = match HOST_PARAMS[SCALE].kind {
+        oqo_module::ParamKind::Stepped { labels } => labels,
+        _ => &[],
+    };
+    c.text(
+        0,
+        0,
+        &format!(
+            "SONG  {tempo:.0} BPM   {} {}",
+            NOTE_NAMES[key],
+            labels.get(scale).copied().unwrap_or("?")
+        ),
+        0.9,
+    );
+    c.text(
+        0,
+        1,
+        "tab taps the tempo; every sequencer and the grid follow",
+        0.4,
+    );
+    // four beat lamps: the beat in the bar, brightest on the beat
+    let beat = host.beat.max(0.0);
+    let (cur, frac) = ((beat as usize) % 4, beat.fract());
+    for i in 0..4usize {
+        let x0 = w - 4 * 14 + i as i32 * 14;
+        let level = if i == cur { 1.0 - 0.7 * frac } else { 0.2 };
+        for y in 0..6 {
+            for x in 0..8 {
+                if i == cur || x == 0 || x == 7 || y == 0 || y == 5 {
+                    c.dot(x0 + x, y, level);
+                }
+            }
+        }
+    }
+    // pitch classes
+    let (step, x0) = ((w - 16) / 12, 8);
+    let (y0, y1) = (14, h - 8);
+    for (pc, name) in NOTE_NAMES.iter().enumerate() {
+        let rel = (pc + 12 - key) % 12;
+        let inside = mask & (1 << rel) != 0;
+        let x = x0 + pc as i32 * step;
+        let top = if rel == 0 {
+            y0
+        } else if inside {
+            y0 + 6
+        } else {
+            y1 - 2
+        };
+        let level = if rel == 0 {
+            1.0
+        } else if inside {
+            0.7
+        } else {
+            0.18
+        };
+        for xx in x..x + step - 3 {
+            for yy in top..=y1 {
+                if inside && (xx + yy) % 2 == 0 || yy == top || yy == y1 {
+                    c.dot(xx, yy, level);
+                }
+            }
+        }
+        let col = ((x + step / 2 - 2) / 2) as usize;
+        c.text(col, ch - 1, name, if inside { 0.8 } else { 0.25 });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -286,6 +370,7 @@ mod tests {
         for (w, h) in [(0, 0), (1, 1), (10, 3), (30, 6), (92, 9), (300, 80)] {
             env_stage(&mut C(w, h), &[], &host);
             settings_stage(&mut C(w, h), &[], &host, 8);
+            song_stage(&mut C(w, h), &[], &host);
         }
     }
 }

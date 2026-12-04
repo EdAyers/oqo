@@ -1451,6 +1451,8 @@ dependencies = [
  "oqo-engine",
  "oqo-gfx",
  "oqo-io",
+ "oqo-mod-arp",
+ "oqo-mod-chord",
  "oqo-mod-saw",
  "oqo-module",
  "oqo-modules",
