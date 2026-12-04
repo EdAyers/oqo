@@ -10,3 +10,4 @@ pub mod proto;
 pub use module::*;
 pub use note::*;
 pub use param::*;
+pub use proto::*;

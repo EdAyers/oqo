@@ -277,6 +277,79 @@ impl Default for Telemetry {
     }
 }
 
+/// Most voices the host publishes in [`HostTelemetry`].
+pub const MAX_TEL_VOICES: usize = 16;
+
+/// One row of the host's voice table.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VoiceTel {
+    pub active: bool,
+    /// Fractional MIDI note (incl. bend).
+    pub pitch: f32,
+    /// Host envelope 0..=1.
+    pub env: f32,
+    /// True after note-off (release stage).
+    pub released: bool,
+}
+
+/// Generic per-track telemetry the host publishes next to the module's own
+/// ([`Telemetry`]): modules need not duplicate it (contract §8). Latest value wins.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HostTelemetry {
+    /// Counts published snapshots (wraps at 2^24).
+    pub block: u32,
+    pub beat: f32,
+    pub tempo_bpm: f32,
+    /// Keys/notes currently held (note-on without note-off).
+    pub held: u8,
+    pub voices: [VoiceTel; MAX_TEL_VOICES],
+    /// Output peak since the last publish.
+    pub meter: [f32; 2],
+}
+
+impl HostTelemetry {
+    pub const WORDS: usize = 5 + MAX_TEL_VOICES * 4 + 2;
+
+    pub fn to_words(&self) -> [f32; Self::WORDS] {
+        let mut w = [0.0; Self::WORDS];
+        w[0] = self.block as f32;
+        w[1] = self.beat;
+        w[2] = self.tempo_bpm;
+        w[3] = self.held as f32;
+        for (i, v) in self.voices.iter().enumerate() {
+            let b = 5 + i * 4;
+            w[b] = v.active as u8 as f32;
+            w[b + 1] = v.pitch;
+            w[b + 2] = v.env;
+            w[b + 3] = v.released as u8 as f32;
+        }
+        w[Self::WORDS - 2] = self.meter[0];
+        w[Self::WORDS - 1] = self.meter[1];
+        w
+    }
+
+    pub fn from_words(w: &[f32; Self::WORDS]) -> Self {
+        let mut t = HostTelemetry {
+            block: w[0] as u32,
+            beat: w[1],
+            tempo_bpm: w[2],
+            held: w[3] as u8,
+            meter: [w[Self::WORDS - 2], w[Self::WORDS - 1]],
+            ..Default::default()
+        };
+        for (i, v) in t.voices.iter_mut().enumerate() {
+            let b = 5 + i * 4;
+            *v = VoiceTel {
+                active: w[b] != 0.0,
+                pitch: w[b + 1],
+                env: w[b + 2],
+                released: w[b + 3] != 0.0,
+            };
+        }
+        t
+    }
+}
+
 // ---------------------------------------------------------------- the kinds
 
 /// notes → notes. Free-running generators (tombola) simply ignore `notes`.
@@ -391,6 +464,8 @@ pub enum ModuleInstance {
 pub struct ModuleEntry {
     pub desc: &'static ModuleDesc,
     pub create: fn(&InitCtx) -> ModuleInstance,
+    /// Builds the view half (control thread; the view may keep its own state).
+    pub view: fn() -> Box<dyn View>,
 }
 
 // ---------------------------------------------------------------- the view half
@@ -408,6 +483,8 @@ pub struct ViewCtx<'a> {
     /// Effective plain values (base + modulation), same numbers the DSP got.
     pub params: &'a [f32],
     pub telemetry: &'a Telemetry,
+    /// Generic per-track telemetry published by the host (voice table, meters, transport).
+    pub host: &'a HostTelemetry,
     /// View-side clock (seconds): animate freely, it is not audio time.
     pub time: f64,
     pub dt: f32,
@@ -418,4 +495,28 @@ pub struct ViewCtx<'a> {
 /// commands, read audio or block.
 pub trait View {
     fn draw(&mut self, ctx: &ViewCtx, canvas: &mut dyn Canvas);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn host_telemetry_round_trips_through_words() {
+        let mut t = HostTelemetry {
+            block: 77,
+            beat: 3.5,
+            tempo_bpm: 120.0,
+            held: 2,
+            meter: [0.25, 0.5],
+            ..Default::default()
+        };
+        t.voices[3] = VoiceTel {
+            active: true,
+            pitch: 52.5,
+            env: 0.75,
+            released: true,
+        };
+        assert_eq!(HostTelemetry::from_words(&t.to_words()), t);
+    }
 }

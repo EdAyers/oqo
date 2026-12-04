@@ -1447,11 +1447,29 @@ name = "oqo"
 version = "0.0.0"
 
 [[package]]
+name = "oqo-engine"
+version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "hound",
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-io"
 version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "oqo-mod-saw"
+version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "oqo-engine",
+ "oqo-module",
 ]
 
 [[package]]

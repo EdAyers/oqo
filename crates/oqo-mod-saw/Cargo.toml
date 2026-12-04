@@ -1,0 +1,15 @@
+[package]
+name = "oqo-mod-saw"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+oqo-module = { path = "../oqo-module" }
+
+[dev-dependencies]
+oqo-engine = { path = "../oqo-engine" }
+assert_no_alloc = { version = "1.1.2", default-features = false }

@@ -73,3 +73,17 @@ pub enum Reply {
         commands: u32,
     },
 }
+
+impl Command {
+    /// Re-stamps a timed command (`SetParam`, `Note`, `Action`) with a host-clock
+    /// sample index. Offline replay uses it to place live-style `at: None`
+    /// commands on the exact sample of their input event. Others are untouched.
+    pub fn set_at(&mut self, new: Option<u64>) {
+        match self {
+            Command::SetParam { at, .. }
+            | Command::Note { at, .. }
+            | Command::Action { at, .. } => *at = new,
+            _ => {}
+        }
+    }
+}
