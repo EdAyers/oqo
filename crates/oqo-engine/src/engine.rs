@@ -724,13 +724,16 @@ impl Engine {
                 }
                 *e = slot.env;
             }
+            // exact line of the glide over this sub-block; a step (legato without
+            // glide, bend) lands on the sub-block start, never smeared across it
+            let from = slot.pitch_at(pos) + bend;
             let to = slot.pitch_at(pos + n as u64) + bend;
             let ctx = VoiceCtx {
                 index: idx,
                 frames: n,
                 sample_rate: self.sr,
                 params: &pb,
-                pitch: Ramp::new(slot.last_pitch, to),
+                pitch: Ramp::new(from, to),
                 gate: slot.gate,
                 env: EnvBlock {
                     from: env0,

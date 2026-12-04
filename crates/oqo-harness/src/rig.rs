@@ -12,6 +12,8 @@ pub const SR: f32 = 48_000.0;
 pub enum Ev {
     /// Instrument param `index`, NORMALISED value.
     Param(usize, f32),
+    /// Host param (`oqo_engine::host_params`) `index`, PLAIN value (stepped: the choice index).
+    Host(usize, f32),
     On(u64, i16),
     Off(u64),
     /// A no-op that makes the host end its sub-block at this frame, to move
@@ -59,6 +61,15 @@ pub fn command(ev: Ev, at: u64) -> Command {
                 param: i as u16,
             },
             norm,
+            at: Some(at),
+        },
+        Ev::Host(i, plain) => Command::SetParam {
+            addr: ParamAddr {
+                track: 0,
+                slot: Slot::Host,
+                param: i as u16,
+            },
+            norm: oqo_engine::host_params::HOST_PARAMS[i].to_norm(plain),
             at: Some(at),
         },
         Ev::On(id, degree) => Command::Note {

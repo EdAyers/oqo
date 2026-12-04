@@ -6,6 +6,8 @@ use crate::dsp;
 use crate::rig::{self, Ev, SR, Script};
 use crate::{Check, Status};
 use oqo_engine::analysis;
+use oqo_engine::engine::STEAL_FADE_MS;
+use oqo_engine::host_params::{ENV_SUSTAIN, GLIDE, MODE, MODE_LEGATO, MODE_MONO, VOICES};
 use oqo_module::*;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -412,6 +414,7 @@ fn nearest_event(script: &Script, frame: u64) -> (String, &'static str) {
         Ev::On(id, deg) => Some(format!("note-on id {id} (scale degree {deg})")),
         Ev::Off(id) => Some(format!("note-off id {id}")),
         Ev::Param(i, _) => Some(format!("param {i} change")),
+        Ev::Host(i, _) => Some(format!("host param {i} change")),
         Ev::Split => None,
     };
     let mut before: Option<(u64, String)> = None;
@@ -590,6 +593,288 @@ pub fn release(entry: &'static ModuleEntry) -> Check {
     Check::pass(
         "release",
         format!("{n} voices freed {waited:.1} s after note-off, silent afterwards"),
+    )
+}
+
+// ----------------------------------------------------------------- voice modes
+
+/// Inside a click window a render may not jump from one sample to the next by
+/// more than this many times the largest jump of the settled sound just before
+/// it. A hard restart of a sounding voice is a step of about its amplitude: 5-50x.
+pub const CLICK_RATIO: f32 = 2.0;
+/// ... and a jump below this (about -54 dBFS) is never a click.
+pub const CLICK_FLOOR: f32 = 0.002;
+
+/// Largest sample-to-sample difference.
+pub fn max_jump(x: &[f32]) -> f32 {
+    x.windows(2)
+        .map(|w| (w[1] - w[0]).abs())
+        .fold(0.0, f32::max)
+}
+
+/// One voice-mode scenario: host settings, notes, and where to look for clicks.
+pub struct Scenario {
+    pub name: &'static str,
+    pub script: Script,
+    /// `(start s, length s)`: moments where the host moves a sounding voice
+    /// (steal, retrigger, legato continuation, glide), each preceded by >= 1.2 s
+    /// of settled sound that serves as the reference.
+    pub windows: Vec<(f32, f32)>,
+}
+
+const FADE_S: f32 = STEAL_FADE_MS * 0.001;
+
+/// Notes spaced 1.3 s apart so every sound has settled before the next event.
+/// The last note-off is at 6.9 s; the script ends 2.6 s later.
+fn scenario(
+    name: &'static str,
+    setup: &[Ev],
+    notes: &[(f32, Ev)],
+    windows: &[f32],
+    win_len: f32,
+) -> Scenario {
+    let mut s = Script::new(9.5).at_frame(0, Ev::Host(ENV_SUSTAIN, 0.8));
+    for &e in setup {
+        s = s.at_frame(0, e);
+    }
+    for &(t, e) in notes {
+        s = s.at(t, e);
+    }
+    Scenario {
+        name,
+        script: s,
+        windows: windows.iter().map(|&t| (t, win_len)).collect(),
+    }
+}
+
+/// A line of notes that overlap, return to held ones and end in silence.
+fn line() -> Vec<(f32, Ev)> {
+    vec![
+        (0.1, Ev::On(1, 0)),
+        (1.4, Ev::On(2, 2)),
+        (2.7, Ev::On(3, 4)),
+        (4.0, Ev::Off(3)),
+        (5.3, Ev::Off(2)),
+        (6.9, Ev::Off(1)),
+    ]
+}
+
+pub fn scenarios(d: &ModuleDesc) -> Vec<Scenario> {
+    let mono = Ev::Host(MODE, MODE_MONO as f32);
+    let legato = Ev::Host(MODE, MODE_LEGATO as f32);
+    let ev = [1.4, 2.7, 4.0, 5.3];
+    let glide = |s: f32| Ev::Host(GLIDE, s);
+    let mut v = vec![
+        // free voices only: nothing is moved, the checks are no NaN / no hang / split independence
+        scenario("poly", &[], &line(), &[], 0.0),
+        scenario("poly+glide", &[glide(0.12)], &line(), &[], 0.0),
+        scenario("mono", &[mono], &line(), &ev, FADE_S + 0.001),
+        scenario("legato", &[legato], &line(), &ev, 0.02),
+        scenario(
+            "mono+glide",
+            &[mono, glide(0.2)],
+            &line(),
+            &ev,
+            FADE_S + 0.001,
+        ),
+        scenario("legato+glide", &[legato, glide(0.2)], &line(), &ev, 0.22),
+    ];
+    if matches!(d.kind, Kind::Voiced { spec, .. } if spec.max_voices > 2) {
+        // two voices, ten notes 0.6 s apart: the 3rd on steal a sounding voice, each at
+        // a different phase of the old one (a restart can hide at a zero crossing)
+        let degrees = [0i16, 2, 4, 7, 5, 3, 6, 1, 8, 4];
+        let mut notes = Vec::new();
+        let mut windows = Vec::new();
+        for (k, &deg) in degrees.iter().enumerate() {
+            let t = 0.1 + 0.6 * k as f32 + 0.0037 * (k * k) as f32; // uneven: other phases
+            notes.push((t, Ev::On(1 + k as u64, deg)));
+            notes.push((6.2 + 0.01 * k as f32, Ev::Off(1 + k as u64)));
+            if k >= 2 {
+                windows.push(t);
+            }
+        }
+        v.push(scenario(
+            "2 voices",
+            &[Ev::Host(VOICES, 1.0)], // choice index 1 = 2 voices
+            &notes,
+            &windows,
+            FADE_S + 0.001,
+        ));
+    }
+    v
+}
+
+/// Largest click ratio over a scenario's windows: (jump, reference) of the worst.
+pub fn click_of(l: &[f32], windows: &[(f32, f32)]) -> (f32, f32, f32) {
+    let at = |t: f32| (t * SR) as usize;
+    let mut worst = (0.0f32, 0.0f32, 0.0f32); // ratio, jump, at
+    for &(t, len) in windows {
+        let reference = max_jump(&l[at(t - 0.06)..at(t - 0.01)]).max(1e-5);
+        // from one sample before: a step lands on the difference into the first sample
+        let jump = max_jump(&l[at(t) - 1..(at(t + len)).min(l.len())]);
+        if jump / reference > worst.0 && jump > CLICK_FLOOR {
+            worst = (jump / reference, jump, t);
+        }
+    }
+    worst
+}
+
+fn script_with_splits(base: &Script, splits: impl IntoIterator<Item = u64>) -> Script {
+    let mut s = base.clone();
+    for t in splits {
+        s = s.at_frame(t, Ev::Split);
+    }
+    s
+}
+
+/// Plays `script` on a fresh host whose steal fade is `fade_ms` (None = default).
+fn play_fade(
+    entry: &'static ModuleEntry,
+    script: &Script,
+    fade_ms: Option<f32>,
+) -> Result<rig::Played, String> {
+    let (mut engine, shared) = rig::new_engine(entry)?;
+    if let Some(ms) = fade_ms {
+        engine.set_steal_fade_ms(ms);
+    }
+    rig::queue(&mut engine, script);
+    let (l, r) = rig::render(&mut engine, script.len, 64);
+    Ok(rig::Played {
+        l,
+        r,
+        engine,
+        shared,
+    })
+}
+
+/// The "2 voices" scenario with the host's steal fade overridden (tests only):
+/// `(click ratio, jump)` of the worst steal.
+pub fn steal_click(
+    entry: &'static ModuleEntry,
+    fade_ms: Option<f32>,
+) -> Result<(f32, f32), String> {
+    let sc = scenarios(entry.desc)
+        .into_iter()
+        .find(|s| s.name == "2 voices")
+        .ok_or("module has too few voices for the steal scenario")?;
+    let p = play_fade(entry, &sc.script, fade_ms)?;
+    let (ratio, jump, _) = click_of(&p.l, &sc.windows);
+    Ok((ratio, jump))
+}
+
+pub fn modes(entry: &'static ModuleEntry) -> Check {
+    let mut worst_ratio = (0.0f32, "");
+    let mut worst_chunk = 0.0f32;
+    let list = scenarios(entry.desc);
+    for sc in &list {
+        let (name, script) = (sc.name, &sc.script);
+        let p = match play_fade(entry, script, None) {
+            Ok(p) => p,
+            Err(e) => return Check::fail("modes", e, "The host could not start the module."),
+        };
+        if let Some(i) = p.l.iter().position(|v| !v.is_finite()) {
+            return Check::fail(
+                "modes",
+                format!("NaN/inf in voice mode '{name}' at {:.3} s", i as f32 / SR),
+                "A voice produced a non-finite sample after a mode-specific event (legato \
+                 continuation, glide pitch ramp, a steal restart). Pitch can now ramp within a call: \
+                 do not divide by (pitch.to - pitch.from), and recompute phase increments from \
+                 `ctx.pitch.at(i, n)`.",
+            );
+        }
+        if p.engine.active_voices() > 0 {
+            return Check::fail(
+                "modes",
+                format!(
+                    "{} voice(s) still active 2.6 s after the last note-off in voice mode '{name}' (hanging note)",
+                    p.engine.active_voices(),
+                ),
+                "A voice must end after its release in every voice mode. Under EnvPolicy::Own \
+                 return VoiceStatus::Done once silent; the host does not retrigger or hold voices \
+                 for you.",
+            );
+        }
+        let (ratio, jump, t) = click_of(&p.l, &sc.windows);
+        if ratio > CLICK_RATIO {
+            let (near, _) = nearest_event(script, (t * SR) as u64);
+            return Check::fail(
+                "modes",
+                format!(
+                    "click in voice mode '{name}' at {t:.3} s: a sample-to-sample jump of {jump:.4} is {ratio:.1}x the settled sound's {:.4} (limit {CLICK_RATIO}x); {near}",
+                    jump / ratio
+                ),
+                "Something moved discontinuously: a voice restarted while audible (the host fades \
+                 stolen voices out over 3 ms and only then calls start(), so start() may reset \
+                 anything), or the module jumps its pitch/phase when ctx.pitch changes (legato \
+                 and glide move the pitch and never call start()): use `ctx.pitch.at(i, n)` per \
+                 frame and keep phases continuous.",
+            );
+        }
+        if ratio > worst_ratio.0 {
+            worst_ratio = (ratio, name);
+        }
+        // chunk independence in this mode: split every 61 frames, and densely around notes
+        let peak = analysis::stats(&p.l).peak.max(0.1);
+        let events: Vec<u64> = script
+            .evs
+            .iter()
+            .filter(|e| matches!(e.1, Ev::On(..) | Ev::Off(..)))
+            .map(|e| e.0)
+            .collect();
+        let dense: Vec<u64> = events
+            .iter()
+            .flat_map(|&t| t.saturating_sub(40)..t + 400)
+            .collect();
+        for (label, splits) in [
+            (
+                "every 61 frames",
+                (61..script.len as u64).step_by(61).collect::<Vec<_>>(),
+            ),
+            ("densely around every note", dense),
+        ] {
+            let q = match play_fade(entry, &script_with_splits(script, splits), None) {
+                Ok(q) => q,
+                Err(e) => return Check::fail("modes", e, "The host could not start the module."),
+            };
+            let diff =
+                p.l.iter()
+                    .zip(&q.l)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0f32, f32::max)
+                    / peak;
+            if diff > CHUNK_TOL || diff.is_nan() {
+                let at =
+                    p.l.iter()
+                        .zip(&q.l)
+                        .position(|(a, b)| (a - b).abs() > CHUNK_TOL * peak)
+                        .unwrap_or(0);
+                let (near, _) = nearest_event(script, at as u64);
+                return Check::fail(
+                    "modes",
+                    format!(
+                        "in voice mode '{name}' the output changes by {:.4}% of peak (limit {:.4}%) when the host splits sub-blocks {label}; first divergence at {:.3} s; {near}",
+                        diff * 100.0,
+                        CHUNK_TOL * 100.0,
+                        at as f32 / SR
+                    ),
+                    "Glide makes ctx.pitch a ramp (linear in semitones) over each sub-block: derive \
+                     the frequency per frame from `ctx.pitch.at(i, n)`, never from `.from`/`.to` once \
+                     per call or a Hz-linear interpolation between them.",
+                );
+            }
+            worst_chunk = worst_chunk.max(diff);
+        }
+    }
+    Check::pass(
+        "modes",
+        format!(
+            "{} voice modes (poly, mono, legato, glide, voice limit): no NaN, no hanging voice, \
+             worst click {:.2}x settled steepness ('{}', limit {CLICK_RATIO}x), split difference {:.5}% of peak",
+            list.len(),
+            worst_ratio.0,
+            worst_ratio.1,
+            worst_chunk * 100.0
+        ),
     )
 }
 

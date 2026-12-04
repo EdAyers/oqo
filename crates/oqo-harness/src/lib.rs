@@ -184,7 +184,7 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
     rep.checks.push(d);
     if !ok {
         for n in [
-            "output", "params", "realtime", "chunks", "release", "cpu", "view",
+            "output", "params", "realtime", "chunks", "release", "modes", "cpu", "view",
         ] {
             rep.checks.push(Check::skip(n, "fix the descriptor first"));
         }
@@ -192,7 +192,7 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
     }
     if !matches!(desc.kind, Kind::Voiced { .. }) {
         for n in [
-            "output", "params", "realtime", "chunks", "release", "cpu", "view",
+            "output", "params", "realtime", "chunks", "release", "modes", "cpu", "view",
         ] {
             rep.checks.push(Check::skip(
                 n,
@@ -208,6 +208,7 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
     rep.checks.push(guarded("chunks", || checks::chunks(entry)));
     rep.checks
         .push(guarded("release", || checks::release(entry)));
+    rep.checks.push(guarded("modes", || checks::modes(entry)));
     rep.checks.push(guarded("cpu", || checks::cpu(entry)));
     let (c, files) = view::check(entry, opt.out_dir.as_deref());
     rep.checks.push(c);

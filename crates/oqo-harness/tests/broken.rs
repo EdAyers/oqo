@@ -79,12 +79,11 @@ impl<const F: u8> Voice for V<F> {
             ctx.params.get(0)
         };
         let fine = ctx.params.get(1);
-        let mut midi = ctx.pitch.to + fine / 100.0;
+        let mut wobble = 0.0;
         if F == SPLIT_DEPENDENT {
             self.calls += 1.0; // an LFO stepped once per call, not per frame
-            midi += 4.0 * (self.calls * 0.7).sin();
+            wobble = 4.0 * (self.calls * 0.7).sin();
         }
-        let hz = 440.0 * ((midi - 69.0) / 12.0).exp2();
         let a = (1.0 - (-std::f32::consts::TAU * tone.min(20000.0) / 48000.0).exp()).min(1.0);
         let gain = match F {
             LOUD => 6.0,
@@ -97,6 +96,9 @@ impl<const F: u8> Voice for V<F> {
                 let v: Vec<f32> = Vec::new();
                 let _ = std::hint::black_box(v[3]);
             }
+            // pitch is a ramp in semitones (glide): read it per frame
+            let midi = ctx.pitch.at(i, ctx.frames) + fine / 100.0 + wobble;
+            let hz = 440.0 * ((midi - 69.0) / 12.0).exp2();
             self.ph = (self.ph + hz / 48000.0).fract();
             self.lp += a * ((self.ph * 2.0 - 1.0) - self.lp);
             let mut y = self.lp * gain;
