@@ -3,6 +3,17 @@
 Issue tracker. The lead session edits this file; workers note new issues in
 their track file and the lead copies them here on merge.
 
+## Phase 2: engine + module contract (milestones in roadmap)
+
+- [ ] M0: module contract on paper (`docs/modules.md`), fit-tested against 5 modules (`module-contract` track).
+- [ ] M1: engine skeleton + first module on the real host (absorbs the Phase 1 polish items below).
+- [ ] M2: module authoring workflow (`just new-module`, harness, doc).
+- [ ] M3: envelope page + voice modes.
+- [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).
+- [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
+- [ ] M6: effect slots + click-free swaps.
+- [ ] M7: module picker.
+
 ## Phase 1 polish (from Ed playing the gesture lab)
 
 - [ ] Disable system gestures for oqo only (not system-wide): 3-finger swipe up (Mission Control), 4-finger pinch in/out, swipe in from the right edge (Notification Center), cmd-tab. Investigate kiosk `NSApplicationPresentationOptions`, an active event tap swallowing gesture events while focused (spike-input's `--grab`), others. Unblocks the finger-count mapping.

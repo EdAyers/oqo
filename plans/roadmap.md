@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 1 done (absolute strips, N = 4). Next: Phase 2 (engine + module contract); Phase 1 polish items in `TODO.md`.
+> **Status:** Phase 1 done (absolute strips, N = 4). Phase 2 planned (M0–M7); next: M0, module contract on paper (`module-contract` track).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -37,7 +37,10 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
 - **Number row (1–9)** → tracks / presets / loop variations, so each is one keystroke.
 - **4 letter rows** → the playing grid.
 - **Params per module = 4 (decided, gesture lab).** One per absolute
-  trackpad strip. Frozen as a hard rule.
+  trackpad strip. This freezes the *standard surface*, not the contract:
+  params are typed (continuous / bipolar / cyclic / stepped-categorical), and
+  the surface that maps touches to params is a host layer, so other gestures
+  (twist, scroll, raw touch for an XY instrument) stay possible later.
 - **No hidden layers.** No shift-for-more-params. Each module gets at most
   **one action** (trackpad click / force-click), e.g. re-roll, freeze,
   tap. If a module needs more, it's two modules.
@@ -121,7 +124,25 @@ change. To revisit after playing with it.
 
 ### Modulation: motion recording
 
-todo; figure out if we really need lfo modules
+**Model (decided, Phase 2 brainstorm):**
+
+- Every param has a **base value**: set by its strip, recorded by motion
+  recording (the host owns this; no module knows about recording).
+- **Modulators** are a module kind whose output is a control signal (LFO,
+  envelope follower, random, ...). Their params are ordinary params, so they
+  can be motion-recorded too. Wobble bass = LFO → cutoff, then record the
+  LFO's rate.
+- **Up to 2–3 modulators per track, each with one target** (option "b":
+  more than the OP-1's one LFO, much less than a mod matrix). Depth is added
+  to the base value. No cycles.
+- Modulation depth is a setting, not itself modulatable/recordable (weak
+  conviction; revisit if missed).
+- Per-voice modulation is not built at first, but the contract must not rule
+  it out (the host envelope is per-voice already).
+- Assigning a target without a pointer is the hard UX part: prototype it
+  (e.g. hold the modulator's key, touch the target strip on any page).
+
+Earlier notes:
 
 - Hold record and twiddle: the movement loops over the **track's loop length**.
 - One motion lane per param. Twiddling again overwrites; a dedicated gesture clears it.
@@ -196,6 +217,35 @@ and is the same machinery as the feedback key (Phase 4).
 ### Module contract (decided in principle)
 
 A module = **DSP + N params + optional action + visualisation + presets**.
+
+Shape (decided, Phase 2 brainstorm; details in `docs/modules.md` once M0 lands):
+
+- **Kinds:** sequencer (notes → notes), instrument (notes → audio),
+  effect (audio → audio), modulator (→ control signal).
+- **Host owns param values** (stored as one number, typed by the module,
+  smoothed by the host). That makes recording, modulation, presets, state
+  and hot swap generic.
+- **One action** = trackpad click ("press the encoder").
+- **Pages, 4 strips each.** Every instrument gets a host **envelope page**
+  (A D S R) whose shift layer holds technical settings (portamento,
+  poly/mono/legato, voice count, bend range). Shift here is fine: settings,
+  not performance.
+- **Host-managed voices.** A *note* is an event (pitch, velocity, start,
+  end); a *voice* is one running copy of the instrument's DSP playing a note.
+  Module authors write one voice; the host allocates/steals, runs the
+  per-voice envelope and the mono/legato/glide policy. Engines with their own
+  envelope (Plaits' LPG) can opt out; drum kits/samplers get the raw
+  note-event interface.
+- **Notes are scale degrees** (+ optional chromatic offset), resolved to
+  pitch with the global scale, so sequencers and engines are scale-aware.
+- **Visuals are telemetry-driven:** the DSP half publishes a small fixed
+  struct per block; the view half (UI process) draws from params + telemetry.
+- **Module swaps crossfade** (~20ms) so changing an effect never clicks; the
+  same mechanism serves hot reload.
+- **Hosting is deferred to Phase 4.** Modules compile into the engine behind
+  a Rust trait until hot reload needs more. Rules that keep the door open:
+  state is plain data, no pointers out, no allocation after init, rebuildable
+  from params + preset.
 
 Open questions:
 
@@ -282,10 +332,30 @@ fun!". Details in `plans/gesture-lab.md` and `plans/spike-*.md`.
 
 ### Phase 2 — Engine + module contract
 
-- Engine process + control process with the ring-buffer link.
-- Module contract written down (in the new repo's docs) and implemented.
-- One instrument (Plaits port), one effect, scale lock, isomorphic grid.
-- Module hosting decision made (dylib vs WASM vs Faust JIT).
+Workflow first (for players and for agents writing modules), sound second.
+Engine ⇄ control is a message protocol (commands in, telemetry out) over
+`rtrb` in one process; splitting into two processes later is a transport
+change. Each milestone ends with something Ed plays (except M0, a doc review).
+
+- **M0 — Contract on paper.** `docs/modules.md`: kinds, typed params, pages,
+  host envelope + voices, note representation, modulation model, telemetry,
+  action, presets, swap rules. Fit-tested by sketching 5 very different
+  modules against it (simple synth, Plaits, drum kit, arp, delay, an
+  OP-1-style tombola).
+- **M1 — Engine skeleton.** The gesture-lab synth as the first module on the
+  real host: absolute strips, generic param screen, record/replay → WAV +
+  PNG. Includes the Phase 1 polish (windowed, Esc releases the trackpad).
+- **M2 — Module authoring workflow.** `just new-module <name>`, an automatic
+  harness for every module (offline render, NaN/level, each param audibly
+  matters, viz PNG, no allocation), a doc a fresh agent can follow. Proof: an
+  agent writes a second module in one sitting.
+- **M3 — Envelope page + voice modes** (poly / mono / legato / glide).
+- **M4 — Sequencer kind.** Scale degrees, a clock, arp, chord → arp chain.
+- **M5 — Modulation.** Modulator kind, 2–3 slots per track, prototype the
+  target-assignment UX.
+- **M6 — Effect slots** (colour, space, master glue) with click-free swaps.
+- **M7 — Module picker.** Choosing modules with keys only.
+- Later: Plaits port and other real DSP, once the workflow is right.
 
 ### Phase 3 — Looper + motion recording
 
@@ -314,7 +384,8 @@ Roughly in order of how much I miss them:
 
 ## Open questions
 
-- Module hosting: dylib vs WASM vs Faust JIT (or a mix).
+- Module hosting: dylib vs WASM vs Faust JIT (or a mix). Deferred to Phase 4.
+- Modulation target assignment UX without a pointer (M5 prototype).
 - Is the fixed colour/space/glue effect layout right, or too restrictive?
 - How many tracks? (9 because of the number row, or fewer?)
 - Saving/projects: how much persistence before it undermines "throw things away"?
