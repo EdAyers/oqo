@@ -35,3 +35,7 @@ wt-rm slug:
 # List worktrees.
 wt-ls:
     git worktree list
+
+# Launch a prototype: `just try <name> [args]` runs crate `lab-<name>` (release). No per-lab recipes needed.
+try name *args:
+    cargo run --release -p lab-{{name}} -- {{args}}

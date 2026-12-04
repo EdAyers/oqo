@@ -15,4 +15,4 @@ their track file and the lead copies them here on merge.
 
 - [ ] Add `sccache` if per-worktree builds get slow.
 - [ ] Real-time safety check (rtsan / assert_no_alloc) once there is an audio thread.
-- [ ] `just try <name>` convention: first recipe lands with the gesture lab.
+- [x] `just try <name>` convention: runs crate `lab-<name>`.
