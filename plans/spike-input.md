@@ -27,7 +27,7 @@ Questions to answer (write the answers in this file):
 - [ ] A crate (e.g. `crates/lab-input`) with `just try input` that shows live
       touches and held keys in the terminal and writes `scratch/input-<time>.jsonl`
       via `oqo_io::LogWriter`.
-- [ ] A replay command (e.g. `just replay-input <log>`) prints the same summary
+- [ ] A replay command (e.g. `just try input replay <log>`) prints the same summary
       from a log, headless; a checked-in test replays a small fixture log.
 - [ ] Platform types never leave the edge module (only `oqo_io` types beyond it).
 - [ ] Answers to the questions above written here, with measured numbers
