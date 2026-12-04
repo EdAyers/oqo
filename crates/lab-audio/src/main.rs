@@ -93,6 +93,9 @@ fn live_cfg(a: &mut Args, gain: f32) -> live::Config {
     live::Config {
         buffer: a.opt("--buffer"),
         sched: a.flag("--sched"),
+        safety_frames: device::default_output()
+            .and_then(|i| i.safety_offset)
+            .unwrap_or(0),
         gain: a.opt("--vol").unwrap_or(gain),
     }
 }

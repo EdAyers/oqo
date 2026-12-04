@@ -43,6 +43,8 @@ pub struct Hit {
 pub struct Config {
     pub buffer: Option<u32>,
     pub sched: bool,
+    /// HAL safety offset in frames (used to size the scheduled lookahead).
+    pub safety_frames: u32,
     pub gain: f32,
 }
 
@@ -89,6 +91,7 @@ pub fn start(cfg: &Config, cb_capacity: usize) -> Result<Live, String> {
     let mut engine = Engine::new(sample_rate);
     let mut mono = vec![0.0f32; 16384]; // allocated here, not in the callback
     let sched = cfg.sched;
+    let safety = cfg.safety_frames as f64;
     let gain = cfg.gain;
     let ch = channels as usize;
     let sr = sample_rate as f64;
@@ -108,11 +111,13 @@ pub fn start(cfg: &Config, cb_capacity: usize) -> Result<Live, String> {
                         data.fill(0.0);
                         return;
                     }
-                    // Lookahead: place events one buffer after their timestamp so
-                    // they land on an exact sample (constant latency, no jitter),
-                    // or 0 = start of the buffer we are filling (lowest latency).
+                    // The HAL hands us a buffer whose first frame is presented to the
+                    // device at `cb_host`, which is ahead of now by safety offset + one
+                    // buffer. Immediate: event lands at sample 0 of this buffer.
+                    // Scheduled: event lands at t + (safety + 2 buffers), i.e. at a
+                    // fixed latency and an exact sample (no jitter, costs up to a buffer).
                     let lookahead = if sched {
-                        (frames as f64 / sr * 1e9) as u64
+                        ((safety + 2.0 * frames as f64) / sr * 1e9) as u64
                     } else {
                         0
                     };

@@ -13,7 +13,7 @@ pub fn pct(v: &mut [f64], p: f64) -> f64 {
 
 fn row(name: &str, v: &mut [f64], note: &str) -> String {
     format!(
-        "  {name:<34} min {:6.2}  p50 {:6.2}  p95 {:6.2}  max {:6.2} ms   {note}\n",
+        "  {name:<34} min {:7.3}  p50 {:7.3}  p95 {:7.3}  max {:7.3} ms   {note}\n",
         pct(v, 0.0),
         pct(v, 0.5),
         pct(v, 0.95),
@@ -89,26 +89,33 @@ pub fn build(p: &Params, cbs: &[CbRec], hits: &[Hit]) -> String {
     );
 
     // Key → sound.
-    let mut wait = Vec::new();
-    let mut run = Vec::new();
+    let mut wake = Vec::new();
     let mut place = Vec::new();
-    let mut to_dac = Vec::new();
-    let mut total_sw = Vec::new();
-    let mut total = Vec::new();
+    let mut handoff = Vec::new();
+    let mut ours = Vec::new();
+    let mut presented = Vec::new();
+    let mut analog = Vec::new();
     let mut mismatch = 0;
+    let mut checked = 0;
+    let dev_after = p.info.map_or(0.0, |i| {
+        (i.device_latency.unwrap_or(0) + i.stream_latency.unwrap_or(0)) as f64 / sr * 1e3
+    });
     for h in hits {
         let place_ms = h.offset as f64 / sr * 1e3;
         let buf_ms = h.frames as f64 / sr * 1e3;
-        let w = ms(h.cb_host as f64 - h.event_t as f64);
-        wait.push(w);
-        run.push(ms(h.now_start as f64 - h.event_t as f64));
+        let a = ms(h.now_start as f64 - h.event_t as f64);
+        let c = ms(h.cb_host as f64 - h.now_start as f64);
+        wake.push(a);
         place.push(place_ms);
-        let d = ms(h.playback as f64 - h.cb_host as f64);
-        to_dac.push(d);
-        total_sw.push(w + place_ms + buf_ms);
-        total.push(w + place_ms + d);
-        if h.first_nonzero != Some(h.offset) {
-            mismatch += 1;
+        handoff.push(c);
+        ours.push(a + place_ms + buf_ms);
+        presented.push(a + place_ms + c);
+        analog.push(a + place_ms + c + dev_after);
+        if h.offset < h.frames {
+            checked += 1;
+            if h.first_nonzero != Some(h.offset) {
+                mismatch += 1;
+            }
         }
     }
     o += &format!(
@@ -116,50 +123,50 @@ pub fn build(p: &Params, cbs: &[CbRec], hits: &[Hit]) -> String {
         hits.len()
     );
     o += &row(
-        "A  event -> HAL buffer start",
-        &mut wait,
-        "cb_host - t_event (queue wait)",
+        "A  event -> callback running",
+        &mut wake,
+        "now_start - t_event: ring wait, ~U(0,buffer) immediate",
     );
     o += &row(
-        "   event -> callback actually running",
-        &mut run,
-        "now_start - t_event",
-    );
-    o += &row(
-        "B  buffer start -> onset sample",
+        "B  callback -> onset sample",
         &mut place,
-        "offset in buffer (0 immediate)",
+        "offset within buffer (0 immediate)",
     );
     o += &row(
-        "C  buffer start -> leaves device",
-        &mut to_dac,
-        "cpal: buffer + device latency + safety offset",
+        "C  callback -> presented to device",
+        &mut handoff,
+        "cb_host - now_start; ~ HAL safety offset + 1 buffer",
     );
     o += &row(
-        "software total = A+B+1 buffer",
-        &mut total_sw,
-        "EXCLUDES device latency + safety offset",
+        "OURS = A+B+1 buffer",
+        &mut ours,
+        "event -> our samples fully handed over; the <10ms figure",
     );
     o += &row(
-        "full total = A+B+C",
-        &mut total,
-        "to the device output stream; excludes DAC/speaker/air",
+        "A+B+C  presented to device",
+        &mut presented,
+        "adds the HAL safety offset",
+    );
+    o += &row(
+        "A+B+C+D  to analog out",
+        &mut analog,
+        "D = device + stream latency (HAL-reported, not measured)",
     );
     o += &format!(
-        "  onset placed at the requested sample in {}/{} hits (mismatch {mismatch})\n",
-        hits.len() - mismatch,
-        hits.len()
+        "  onset at the requested sample in {}/{} hits\n",
+        checked - mismatch,
+        checked
     );
     if let Some(i) = p.info {
         let f = |x: Option<u32>| x.unwrap_or(0) as f64 / sr * 1e3;
         o += &format!(
-            "  device parts: latency {:.2} ms + safety {:.2} ms (+ stream {:.2} ms) = {:.2} ms; cpal C should be ~ buffer {:.2} + device latency + safety = {:.2} ms\n",
-            f(i.device_latency),
+            "  HAL parts: safety {:.2} + buffer {:.2} = {:.2} ms (compare C p50); D = device {:.2} + stream {:.2} = {:.2} ms\n",
             f(i.safety_offset),
-            f(i.stream_latency),
-            f(i.device_latency) + f(i.safety_offset) + f(i.stream_latency),
             nominal,
-            nominal + f(i.device_latency) + f(i.safety_offset)
+            f(i.safety_offset) + nominal,
+            f(i.device_latency),
+            f(i.stream_latency),
+            f(i.device_latency) + f(i.stream_latency)
         );
     }
     o
