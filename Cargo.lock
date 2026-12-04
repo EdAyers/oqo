@@ -1514,6 +1514,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-mod-arp"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-chord"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-mod-fm"
 version = "0.0.0"
 dependencies = [
