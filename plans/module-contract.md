@@ -1,6 +1,6 @@
 # Module contract (Phase 2, M0)
 
-> **Status:** done, waiting on Ed's review. **Branch:** module-contract
+> **Status:** done, accepted by Ed. **Branch:** module-contract
 
 ## Goal
 Write `docs/modules.md`: the module contract, on paper, precise enough that
@@ -90,3 +90,6 @@ Open questions. Checklist:
 Full text in `docs/modules.md` §Challenges. Short list: (1) shift is both the settings layer and a chord modifier; (2) chord → arp needs two sequencer slots, the roadmap shows one; (3) "every instrument gets a host envelope page" is false for Plaits and kits; (4) absolute strips don't fit cyclic and many-choice stepped params; (5) "row = a fourth" is 3 degrees only in 7-note scales; (6) "N params" became up to 12 across pages.
 
 ## Decisions / feedback
+
+Ed agreed with all the recommendations (top 6 shown to him; all 15 open
+questions in `docs/modules.md` taken as recommended).

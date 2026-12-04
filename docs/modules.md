@@ -1,6 +1,7 @@
 # The oqo module contract
 
-> **Status:** M0 draft for Ed's review (track `module-contract`). Paper plus a
+> **Status:** v1, accepted by Ed (M0, track `module-contract`). All open
+> questions below were decided as recommended. Paper plus a
 > types-only crate, [`crates/oqo-module`](../crates/oqo-module), that compiles
 > the shapes and validates the eight fit-test modules. No engine yet (M1).
 > Decisions already settled in `plans/roadmap.md` are not reopened here; where
@@ -94,7 +95,7 @@ back to be dropped off-thread.
 8. **Per-voice state is per-voice**: the lab synth's shared vibrato LFO becomes
    one LFO per voice (voices get an `index` to write telemetry safely).
 
-## Top questions for Ed (full list [at the end](#open-questions))
+## Top decisions (Ed accepted the recommendations; full list [at the end](#open-questions))
 
 1. **Shift** is both "settings page layer" and a note modifier for chords.
    Recommend: shift = settings only; ctrl/opt = note modifiers.
@@ -697,8 +698,9 @@ See `plans/module-contract.md`.
 
 # Open questions
 
-Each with a recommendation (so work isn't blocked); ordered by how much they
-change the design.
+**Decided:** Ed accepted every recommendation below (Phase 2 M0 review).
+Kept in question form so the reasoning stays visible; ordered by how much
+they change the design.
 
 1. **Shift's role** (Challenge 1). Recommend: settings only. Ctrl/opt are
    note modifiers. Check rollover counts for modifiers.
