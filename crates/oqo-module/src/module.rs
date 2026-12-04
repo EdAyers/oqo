@@ -214,15 +214,88 @@ pub struct ProcessCtx<'a> {
     pub scale: &'a Scale,
 }
 
+/// A value over one sub-block: `from` at its start, `to` at its end;
+/// [`Ramp::at`] gives the value at the end of frame `i`.
+///
+/// Host-made ramps (params) are slices of one straight line per global
+/// 64-frame cell, so `at(i, n)` returns the same bits however the host
+/// splits the cell into sub-blocks. Always use `at`, not your own lerp.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ramp {
     pub from: f32,
     pub to: f32,
+    /// Cell line (value at cell start, at cell end), the frame offset of this
+    /// sub-block in the cell, and the cell length. `len == 0`: plain two-point ramp.
+    c0: f32,
+    c1: f32,
+    off: u32,
+    len: u32,
 }
 
 impl Ramp {
+    /// Plain ramp from `from` to `to` over the sub-block.
+    pub const fn new(from: f32, to: f32) -> Self {
+        Self {
+            from,
+            to,
+            c0: 0.0,
+            c1: 0.0,
+            off: 0,
+            len: 0,
+        }
+    }
+
+    /// Constant value.
+    pub const fn flat(v: f32) -> Self {
+        Self::new(v, v)
+    }
+
+    /// The sub-block `off..off + n` of a cell of `len` frames whose line runs
+    /// `c0` (cell start) to `c1` (cell end). Host use.
+    pub fn cell_slice(c0: f32, c1: f32, off: usize, n: usize, len: usize) -> Self {
+        let l = len as f32;
+        Self {
+            from: c0 + (c1 - c0) * (off as f32 / l),
+            to: c0 + (c1 - c0) * ((off + n) as f32 / l),
+            c0,
+            c1,
+            off: off as u32,
+            len: len as u32,
+        }
+    }
+
     pub fn at(self, i: usize, n: usize) -> f32 {
-        self.from + (self.to - self.from) * (i as f32 + 1.0) / n.max(1) as f32
+        if self.len == 0 {
+            self.from + (self.to - self.from) * (i as f32 + 1.0) / n.max(1) as f32
+        } else {
+            self.c0 + (self.c1 - self.c0) * ((self.off as usize + i + 1) as f32 / self.len as f32)
+        }
+    }
+}
+
+/// The host envelope (0..=1) over one sub-block, exact per frame: `at(i, n)`
+/// is the envelope the host multiplies your frame `i` by, independent of how
+/// the host splits blocks. `from`/`to` are the values before frame 0 and
+/// after the last frame. Under `EnvPolicy::Own` it is always 1.
+#[derive(Clone, Copy, Debug)]
+pub struct EnvBlock<'a> {
+    pub from: f32,
+    pub to: f32,
+    pub samples: &'a [f32],
+}
+
+impl EnvBlock<'_> {
+    /// Envelope at frame `i` (`n` is accepted so it reads like [`Ramp::at`]).
+    pub fn at(&self, i: usize, _n: usize) -> f32 {
+        self.samples.get(i).copied().unwrap_or(self.to)
+    }
+    /// A constant envelope (for tests and hosts).
+    pub fn flat(v: f32) -> EnvBlock<'static> {
+        EnvBlock {
+            from: v,
+            to: v,
+            samples: &[],
+        }
     }
 }
 
@@ -387,8 +460,8 @@ pub struct VoiceCtx<'a> {
     /// Fractional MIDI note incl. glide and bend, ramped over the sub-block.
     pub pitch: Ramp,
     pub gate: bool,
-    /// Host envelope 0..=1 (under `EnvPolicy::Own`: always 1.0).
-    pub env: Ramp,
+    /// Host envelope 0..=1, exact per frame (under `EnvPolicy::Own`: always 1.0).
+    pub env: EnvBlock<'a>,
     pub velocity: f32,
 }
 

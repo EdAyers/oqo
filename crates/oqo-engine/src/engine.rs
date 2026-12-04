@@ -11,15 +11,17 @@ use crate::host_params::{ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, HOST_P
 use crate::params::ParamSet;
 use crate::shared::{HOST_OFFSET, PARAM_CELL, Shared};
 use oqo_module::{
-    Command, EnvPolicy, HostTelemetry, InitCtx, Kind, MAX_BLOCK, MAX_TEL_VOICES, ModuleDesc,
-    ModuleEntry, ModuleInstance, NoteId, NoteMsg, Ramp, Reply, Scale, Slot, Stereo, Telemetry,
-    Transport, Voice, VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
+    Command, EnvBlock, EnvPolicy, HostTelemetry, InitCtx, Kind, MAX_BLOCK, MAX_TEL_VOICES,
+    ModuleDesc, ModuleEntry, ModuleInstance, NoteId, NoteMsg, Ramp, Reply, Scale, Slot, Stereo,
+    Telemetry, Transport, Voice, VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
 };
 use std::sync::Arc;
 
 const PENDING: usize = 1024;
 /// Master gain before the soft clip (the gesture lab's `GAIN * 2.2`).
 const MASTER_GAIN: f32 = 0.352;
+/// A host-env voice in release is freed once its envelope falls below this.
+const ENV_FLOOR: f32 = 1e-4;
 
 /// Set flush-to-zero / denormals-are-zero on the calling thread (contract §9:
 /// the host does it on the audio thread). No-op on other architectures.
@@ -353,14 +355,12 @@ impl Engine {
             frames: 0,
             sample_rate: self.sr,
             params: &pb,
-            pitch: Ramp {
-                from: total,
-                to: total,
-            },
+            pitch: Ramp::new(total, total),
             gate: true,
-            env: Ramp {
+            env: EnvBlock {
                 from: start_env,
                 to: start_env,
+                samples: &[],
             },
             velocity,
         };
@@ -413,8 +413,16 @@ impl Engine {
     }
 
     fn render(&mut self, n: usize) {
-        self.inst.advance(n, self.sr);
-        self.host.advance(n, self.sr);
+        // params: smoothed once per global cell, sliced per sub-block, so
+        // modules see the same values whatever the command splits (a param
+        // command lands at the next cell start, at most 63 frames later)
+        let off = (self.pos % MAX_BLOCK as u64) as usize;
+        if off == 0 {
+            self.inst.advance(MAX_BLOCK, self.sr);
+            self.host.advance(MAX_BLOCK, self.sr);
+        }
+        self.inst.slice(off, n, MAX_BLOCK);
+        self.host.slice(off, n, MAX_BLOCK);
 
         let a = self.host.plain(ENV_ATTACK);
         let d = self.host.plain(ENV_DECAY);
@@ -435,7 +443,15 @@ impl Engine {
             any = true;
             let mut env = [0.0f32; MAX_BLOCK];
             let env0 = slot.env;
+            // Host-env release ends on the exact frame the envelope falls
+            // below the floor (not at the end of the sub-block), so the cut
+            // does not depend on where blocks are split.
+            let mut ended = false;
             for e in env.iter_mut().take(n) {
+                if ended {
+                    *e = 0.0;
+                    continue;
+                }
                 if self.own_env {
                     slot.env = 1.0;
                     *e = 1.0;
@@ -450,7 +466,10 @@ impl Engine {
                         }
                     }
                     Stage::Decay => slot.env = s + (slot.env - s) * kd,
-                    Stage::Release => slot.env *= kr,
+                    Stage::Release => {
+                        slot.env *= kr;
+                        ended = slot.env < ENV_FLOOR;
+                    }
                 }
                 *e = slot.env;
             }
@@ -460,14 +479,12 @@ impl Engine {
                 frames: n,
                 sample_rate: self.sr,
                 params: &pb,
-                pitch: Ramp {
-                    from: slot.last_pitch,
-                    to: total,
-                },
+                pitch: Ramp::new(slot.last_pitch, total),
                 gate: slot.gate,
-                env: Ramp {
+                env: EnvBlock {
                     from: env0,
                     to: slot.env,
+                    samples: &env[..n],
                 },
                 velocity: slot.velocity,
             };
@@ -486,9 +503,7 @@ impl Engine {
                 bus[0][i] += sl[i] * env[i];
                 bus[1][i] += sr_[i] * env[i];
             }
-            if status == VoiceStatus::Done
-                || (!self.own_env && slot.stage == Stage::Release && slot.env < 1e-4)
-            {
+            if status == VoiceStatus::Done || (!self.own_env && ended) {
                 slot.active = false;
                 slot.env = 0.0;
                 self.voices[idx].reset();

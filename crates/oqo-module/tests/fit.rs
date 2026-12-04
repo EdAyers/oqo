@@ -271,7 +271,7 @@ fn block(desc: &ModuleDesc, over: &[(&str, f32)]) -> Vec<Ramp> {
                 .iter()
                 .find(|(id, _)| *id == p.id)
                 .map_or(p.default, |o| o.1);
-            Ramp { from: v, to: v }
+            Ramp::flat(v)
         })
         .collect()
 }

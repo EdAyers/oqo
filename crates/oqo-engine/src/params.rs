@@ -1,6 +1,11 @@
 //! Host-side param storage: one normalised base value per param, smoothed on
 //! the base only, modulation added after (contract §3.3), mapped to plain and
 //! handed to the module as a [`Ramp`] per sub-block.
+//!
+//! The smoothed value is evaluated once per global 64-frame cell (`advance`)
+//! and each sub-block gets a slice of that cell's straight line (`slice`), so
+//! what a module sees at any frame does not depend on how the host split the
+//! cell around command times.
 
 use oqo_module::{ParamBlock, ParamDesc, ParamKind, Ramp, Smoothing, apply_mod, cyclic_delta};
 
@@ -10,24 +15,22 @@ pub struct ParamSet {
     smooth: Vec<f32>,
     modulation: Vec<f32>,
     ramps: Vec<Ramp>,
+    /// Line of the current cell: value at its start / end.
+    line: Vec<(f32, f32)>,
 }
 
 impl ParamSet {
     pub fn new(descs: &'static [ParamDesc]) -> Self {
         let base: Vec<f32> = descs.iter().map(|d| d.default_norm()).collect();
-        let ramps = descs
-            .iter()
-            .map(|d| Ramp {
-                from: d.default,
-                to: d.default,
-            })
-            .collect();
+        let ramps = descs.iter().map(|d| Ramp::flat(d.default)).collect();
+        let line = descs.iter().map(|d| (d.default, d.default)).collect();
         Self {
             descs,
             smooth: base.clone(),
             modulation: vec![0.0; descs.len()],
             base,
             ramps,
+            line,
         }
     }
 
@@ -86,10 +89,23 @@ impl ParamSet {
             }
             let eff = apply_mod(d, self.smooth[i], self.modulation[i]);
             let to = d.to_plain(eff);
-            self.ramps[i] = Ramp {
-                from: self.ramps[i].to,
-                to,
+            let from = self.line[i].1;
+            // stepped values jump at the cell start; they never pass through
+            // the values in between
+            self.line[i] = if matches!(d.kind, ParamKind::Stepped { .. }) {
+                (to, to)
+            } else {
+                (from, to)
             };
+            self.ramps[i] = Ramp::cell_slice(self.line[i].0, self.line[i].1, 0, n, n);
+        }
+    }
+
+    /// Hands out the sub-block `off..off + n` of the current cell (`len`
+    /// frames, as given to `advance`). Call after `advance`, before `block`.
+    pub fn slice(&mut self, off: usize, n: usize, len: usize) {
+        for (r, &(c0, c1)) in self.ramps.iter_mut().zip(&self.line) {
+            *r = Ramp::cell_slice(c0, c1, off, n, len);
         }
     }
 
@@ -99,9 +115,9 @@ impl ParamSet {
         }
     }
 
-    /// Effective plain values (end of the last sub-block).
+    /// Effective plain value at the end of the current cell.
     pub fn plain(&self, i: usize) -> f32 {
-        self.ramps[i].to
+        self.line[i].1
     }
 }
 

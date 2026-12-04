@@ -24,11 +24,12 @@ pub const MIN_PITCH_RATIO: f32 = 1.006;
 pub const MIN_WANDER_CENTS: f32 = 12.0;
 pub const MIN_WIDTH: f32 = 0.02;
 /// Largest difference between a render and the same render with extra sub-block
-/// splits, as a fraction of the render's peak. The host hands voices piecewise-linear
-/// param/envelope ramps, so a legitimate module differs slightly (the saw: 0.4% of
-/// peak, an envelope kink inside a sub-block); a module that depends on how its
-/// `process` calls are cut differs by tens of percent (see `tests/broken.rs`).
-pub const CHUNK_TOL: f32 = 0.03;
+/// splits, as a fraction of the render's peak. The host hands voices split-independent
+/// env/param values (per-frame envelope, one param line per 64-frame cell), so a
+/// module that uses `at(i, n)` is bit-identical (saw, fm: exactly 0). The 1e-4 (-80 dB) limit
+/// leaves room for a module's own `Done` cut-off, which is block-granular; one that depends on
+/// how its `process` calls are cut differs by percents (see `tests/broken.rs`).
+pub const CHUNK_TOL: f32 = 0.0001;
 /// Voices still sounding this long after note-off count as hanging.
 pub const RELEASE_LIMIT_S: f32 = 2.5;
 /// CPU budget: percent of one core at 48 kHz per sounding voice.
@@ -404,6 +405,51 @@ fn chunk_script(d: &ModuleDesc) -> Script {
     s
 }
 
+/// Describes the script event nearest `frame` (the last one at or before it,
+/// else the next) and a hint matched to what that suggests.
+fn nearest_event(script: &Script, frame: u64) -> (String, &'static str) {
+    let named = |e: Ev| match e {
+        Ev::On(id, deg) => Some(format!("note-on id {id} (scale degree {deg})")),
+        Ev::Off(id) => Some(format!("note-off id {id}")),
+        Ev::Param(i, _) => Some(format!("param {i} change")),
+        Ev::Split => None,
+    };
+    let mut before: Option<(u64, String)> = None;
+    let mut after: Option<(u64, String)> = None;
+    for &(t, e) in &script.evs {
+        let Some(name) = named(e) else { continue };
+        if t <= frame && before.as_ref().is_none_or(|b| t >= b.0) {
+            before = Some((t, name));
+        } else if t > frame && after.as_ref().is_none_or(|a| t < a.0) {
+            after = Some((t, name));
+        }
+    }
+    match (before, after) {
+        (Some((t, name)), _) => {
+            let late = frame - t;
+            (
+                format!(
+                    "nearest event: {name} at frame {t} ({:.3} s), {late} frames earlier (the voice playing that note)",
+                    t as f32 / SR
+                ),
+                if late < 256 {
+                    "The divergence starts right at a note start: check start() and the first process() calls (state that start() sets from ctx values that differ per split)."
+                } else {
+                    "The divergence is well after the last event, so it is not about note starts."
+                },
+            )
+        }
+        (None, Some((t, name))) => (
+            format!(
+                "nearest event: {name} at frame {t}, {} frames later",
+                t - frame
+            ),
+            "The divergence is before the first note.",
+        ),
+        (None, None) => ("no events in the script".into(), ""),
+    }
+}
+
 pub fn chunks(entry: &'static ModuleEntry) -> Check {
     let base_script = chunk_script(entry.desc);
     let base = match rig::play(entry, &base_script, 64) {
@@ -454,20 +500,27 @@ pub fn chunks(entry: &'static ModuleEntry) -> Check {
                 .l
                 .iter()
                 .zip(&p.l)
-                .position(|(a, b)| (a - b).abs() > CHUNK_TOL * base_peak.max(0.1))
+                .position(|(a, b)| {
+                    (a - b).abs() > CHUNK_TOL * base_peak.max(0.1) || a.is_nan() != b.is_nan()
+                })
                 .unwrap_or(0);
+            let (near, hint) = nearest_event(&base_script, at as u64);
             return Check::fail(
                 "chunks",
                 format!(
-                    "output changes by {:.1}% of peak (limit {:.0}%) when the host splits sub-blocks {label} (first at {:.3} s)",
+                    "output changes by {:.4}% of peak (limit {:.4}%) when the host splits sub-blocks {label}; first divergence at {:.3} s (frame {at}), {near}",
                     diff * 100.0,
                     CHUNK_TOL * 100.0,
                     at as f32 / SR
                 ),
-                "process() is called with any 1..=64 frames and the output must not depend on \
-                 where those splits fall. Look for per-call counters (advance by `frames`, not by \
-                 1 per call), block-rate state that assumes frames == 64, an LFO or envelope \
-                 stepped once per call, or a `for i in 0..64` loop that ignores ctx.frames.",
+                format!(
+                    "process() is called with any 1..=64 frames and the output must not depend on \
+                     where those splits fall. {hint} Usual causes: per-call counters (advance by \
+                     `ctx.frames`, not 1 per call); block-rate state that assumes frames == 64; a \
+                     `for i in 0..64` loop that ignores ctx.frames; reading `.to`/`.from` of a \
+                     ramp, pitch or env once per call for something audible (use `.at(i, n)` per \
+                     frame: host env, param ramps and pitch are split-independent only that way)."
+                ),
             );
         }
         if diff > worst.0 {
@@ -477,7 +530,7 @@ pub fn chunks(entry: &'static ModuleEntry) -> Check {
     Check::pass(
         "chunks",
         format!(
-            "3 split patterns, worst difference {:.2}% of peak (limit {:.0}%)",
+            "3 split patterns, worst difference {:.5}% of peak (limit {:.4}%)",
             worst.0 * 100.0,
             CHUNK_TOL * 100.0
         ),

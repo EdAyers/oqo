@@ -302,3 +302,61 @@ fn unsupported_commands_are_counted_not_fatal() {
     }
     assert!(e.poll_reply().is_none());
 }
+
+/// Uses env and a moving param non-linearly, per frame.
+struct Nl;
+impl Voice for Nl {
+    fn start(&mut self, _: &VoiceStart, _: &VoiceCtx) {}
+    fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, _: &mut Telemetry) -> VoiceStatus {
+        for i in 0..ctx.frames {
+            let e = ctx.env.at(i, ctx.frames);
+            let g = ctx.params.ramp(0).at(i, ctx.frames);
+            let y = (e * 40.0 + g * 5.0).sin() + e * e * e;
+            out.l[i] += y;
+            out.r[i] += y;
+        }
+        VoiceStatus::Active
+    }
+    fn reset(&mut self) {}
+}
+
+#[test]
+fn env_and_param_values_do_not_depend_on_command_splits() {
+    let run = |splits: &[u64]| {
+        let entry = ModuleEntry {
+            create: |_| {
+                ModuleInstance::Voiced((0..3).map(|_| Box::new(Nl) as Box<dyn Voice>).collect())
+            },
+            ..entry()
+        };
+        let (mut e, _) = Engine::new(SR, 1, &entry).unwrap();
+        e.push_command(host_param(ENV_ATTACK as u16, 0.01));
+        e.push_command(host_param(ENV_RELEASE as u16, 0.05));
+        e.push_command(on(1, 0, 10));
+        e.push_command(Command::SetParam {
+            addr: ParamAddr {
+                track: 0,
+                slot: Slot::Instrument,
+                param: 0,
+            },
+            norm: 0.9,
+            at: Some(128),
+        });
+        e.push_command(off(1, 6000));
+        for &t in splits {
+            e.push_command(Command::Action {
+                track: 0,
+                slot: Slot::Instrument,
+                phase: ActionPhase::Release,
+                at: Some(t),
+            });
+        }
+        render(&mut e, 12_000, 64)
+    };
+    let base = run(&[]);
+    assert!(base.iter().any(|&v| v != 0.0));
+    let many: Vec<u64> = (1..12_000).step_by(37).collect();
+    assert_eq!(base, run(&many), "split every 37 frames changed the output");
+    let odd = [3u64, 5, 70, 129, 130, 131, 6001, 6002, 6003, 6500];
+    assert_eq!(base, run(&odd));
+}
