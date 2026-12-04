@@ -110,7 +110,7 @@ fn fs_comp(v: FsV) -> @location(0) vec4f {
     let px = v.uv * u.res;
     let d = min(min(px.x, u.res.x - px.x), min(px.y, u.res.y - px.y));
     let edge = exp(-d / (0.05 * u.res.y)) * u.pulse;
-    col += u.color * edge * 1.3;
+    col += u.color * edge * 0.9;
     col += scene + glow * u.glow;
     return vec4f(col, 1.0);
 }

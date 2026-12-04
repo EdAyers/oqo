@@ -1,9 +1,9 @@
 //! Graphics spike: wgpu candidate. Throwaway.
 //!
 //! just try gfx-wgpu                      windowed (keys 1-5 mode, f fullscreen, esc quit)
-//! just try gfx-wgpu -- --secs 5          windowed, auto-exit, print frame stats
-//! just try gfx-wgpu -- --png out.png [--mode 0..4] [--t 1.3] [--size 1920x1080]
-//! just try gfx-wgpu -- --bench 600       headless GPU frame time
+//! just try gfx-wgpu --secs 5          windowed, auto-exit, print frame stats
+//! just try gfx-wgpu --png out.png [--mode 0..4] [--t 1.3] [--size 1920x1080]
+//! just try gfx-wgpu --bench 600       headless GPU frame time
 mod renderer;
 
 use lab_gfxscene as scene;
