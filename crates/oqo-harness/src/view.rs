@@ -35,6 +35,51 @@ impl Canvas for Rec {
     }
 }
 
+/// What each PNG captures, by file stem (`view-<name>.png`); printed in the report.
+pub fn caption(file: &str) -> Option<&'static str> {
+    let stem = file.strip_suffix(".png")?.strip_prefix("view-")?;
+    STATES.iter().find(|s| s.0 == stem).map(|s| s.1)
+}
+
+/// (name, caption, notes (scale degrees), params all set to, seconds the notes are held (None = never released)).
+type StateSpec = (
+    &'static str,
+    &'static str,
+    &'static [i16],
+    Option<f32>,
+    Option<f32>,
+);
+const STATES: [StateSpec; 4] = [
+    (
+        "idle",
+        "no notes, params at defaults: the view with silent voices",
+        &[],
+        None,
+        None,
+    ),
+    (
+        "one-note",
+        "one voice held for 0.45 s, params at defaults: per-voice drawing for a single sounding voice",
+        &[3],
+        None,
+        None,
+    ),
+    (
+        "chord-params-high",
+        "five voices held for 0.45 s, every param at 0.8: busy per-voice drawing and the params' extreme look",
+        &[0, 2, 4, 7, 9],
+        Some(0.8),
+        None,
+    ),
+    (
+        "chord-released",
+        "the chord 0.15 s after note-off, voices in release (host env falling): released-voice drawing",
+        &[0, 2, 4, 7, 9],
+        None,
+        Some(0.25),
+    ),
+];
+
 struct State {
     name: &'static str,
     session: Session,
@@ -45,12 +90,7 @@ fn states(entry: &'static ModuleEntry) -> Result<Vec<State>, String> {
     let d = entry.desc;
     let np = d.params.len();
     let mut out = Vec::new();
-    // idle, one note held, a chord with every param at 0.8
-    for (name, notes, norm) in [
-        ("idle", &[][..], None),
-        ("one-note", &[3i16][..], None),
-        ("chord-params-high", &[0i16, 2, 4, 7, 9][..], Some(0.8f32)),
-    ] {
+    for (name, _caption, notes, norm, release) in STATES {
         let mut s = Script::new(0.0);
         if let Some(n) = norm {
             for i in 0..np {
@@ -59,8 +99,11 @@ fn states(entry: &'static ModuleEntry) -> Result<Vec<State>, String> {
         }
         for (k, &deg) in notes.iter().enumerate() {
             s = s.at(0.05, Ev::On(1 + k as u64, deg));
+            if let Some(t) = release {
+                s = s.at(t, Ev::Off(1 + k as u64));
+            }
         }
-        s.len = (0.5 * rig::SR) as usize;
+        s.len = (if release.is_some() { 0.4 } else { 0.5 } * rig::SR) as usize;
         let p = rig::play(entry, &s, 64)?;
         let mut session = Session::new(d);
         if let Some(n) = norm {
@@ -155,7 +198,7 @@ pub fn check(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec
         let mut scenes = Vec::new();
         for st in &sts {
             let hud = Hud {
-                lines: vec!["harness".into()],
+                lines: vec![format!("harness state: {}", st.name)],
             };
             let scene = catch_unwind(AssertUnwindSafe(|| {
                 ui::build(&st.session, &st.snap, view.as_mut(), 0.5, 0.016, &hud)
@@ -176,7 +219,7 @@ pub fn check(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec
         if inks.iter().all(|&n| n == 0) {
             return Check::fail(
                 "view",
-                "the stage is empty in every state (idle, one note, chord)",
+                "the stage is empty in every state (idle, one note, chord, released chord)",
                 "View::draw must draw something: canvas.text(...) / canvas.dot(...). See the template's view.rs.",
             );
         }
@@ -200,8 +243,8 @@ pub fn check(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec
         }
         let same = sigs.windows(2).all(|w| w[0].1 == w[1].1);
         let summary = format!(
-            "draws at 7 canvas sizes; stage cells lit idle/note/chord = {}/{}/{}{png_note}",
-            inks[0], inks[1], inks[2]
+            "draws at 7 canvas sizes; stage cells lit idle/note/chord/released = {}/{}/{}/{}{png_note}",
+            inks[0], inks[1], inks[2], inks[3]
         );
         if same {
             return Check {

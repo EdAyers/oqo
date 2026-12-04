@@ -105,7 +105,15 @@ impl Report {
             }
         }
         for a in &self.artifacts {
-            let _ = writeln!(s, "  wrote {}", a.display());
+            let cap = a
+                .file_name()
+                .and_then(|f| f.to_str())
+                .and_then(view::caption);
+            match cap {
+                Some(c) => writeln!(s, "  wrote {}\n        shows: {c}", a.display()),
+                None => writeln!(s, "  wrote {}", a.display()),
+            }
+            .ok();
         }
         let _ = writeln!(
             s,
