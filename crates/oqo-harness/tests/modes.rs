@@ -36,7 +36,10 @@ fn the_click_detector_bites_on_a_hard_cut_steal_and_passes_the_fade() {
 
 #[test]
 fn every_module_is_checked_in_every_voice_mode() {
-    for e in oqo_modules::REGISTRY {
+    for e in oqo_modules::REGISTRY
+        .iter()
+        .filter(|e| matches!(e.desc.kind, oqo_module::Kind::Voiced { .. }))
+    {
         let rep = run(e, &Options { out_dir: None });
         let c = rep.check("modes").expect("modes check exists");
         assert_eq!(c.status, Status::Pass, "{}: {c:?}", e.desc.id);

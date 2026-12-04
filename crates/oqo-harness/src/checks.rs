@@ -274,7 +274,7 @@ fn moved(fs: &[Feat]) -> Vec<String> {
     out
 }
 
-fn sweep_points(p: &ParamDesc) -> Vec<f32> {
+pub(crate) fn sweep_points(p: &ParamDesc) -> Vec<f32> {
     match p.kind {
         ParamKind::Stepped { labels } => {
             let n = labels.len();

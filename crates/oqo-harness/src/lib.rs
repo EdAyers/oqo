@@ -10,6 +10,7 @@ pub mod alloc;
 pub mod checks;
 pub mod dsp;
 pub mod rig;
+pub mod seq;
 pub mod view;
 
 use oqo_module::{Kind, ModuleEntry};
@@ -187,6 +188,27 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
             "output", "params", "realtime", "chunks", "release", "modes", "cpu", "view",
         ] {
             rep.checks.push(Check::skip(n, "fix the descriptor first"));
+        }
+        return rep;
+    }
+    if desc.kind == Kind::Sequencer {
+        rep.checks
+            .push(guarded("balanced", || seq::balanced(entry)));
+        rep.checks.push(guarded("grid", || seq::grid(entry)));
+        rep.checks.push(guarded("params", || seq::params(entry)));
+        rep.checks.push(guarded("chunks", || seq::chunks(entry)));
+        rep.checks
+            .push(guarded("determinism", || seq::determinism(entry)));
+        rep.checks
+            .push(guarded("realtime", || seq::realtime(entry)));
+        rep.checks.push(guarded("cpu", || seq::cpu(entry)));
+        let (c, files) = seq::view(entry, opt.out_dir.as_deref());
+        rep.checks.push(c);
+        rep.artifacts.extend(files);
+        if let Some(dir) = &opt.out_dir
+            && let Ok(Some(p)) = seq::demo_wav(entry, dir)
+        {
+            rep.artifacts.push(p);
         }
         return rep;
     }

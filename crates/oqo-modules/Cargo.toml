@@ -11,4 +11,6 @@ workspace = true
 oqo-module = { path = "../oqo-module" }
 oqo-mod-saw = { path = "../oqo-mod-saw" }
 oqo-mod-fm = { path = "../oqo-mod-fm" }
+oqo-mod-chord = { path = "../oqo-mod-chord" }
+oqo-mod-arp = { path = "../oqo-mod-arp" }
 # new-module:deps

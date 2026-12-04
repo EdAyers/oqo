@@ -1501,6 +1501,8 @@ dependencies = [
  "oqo",
  "oqo-engine",
  "oqo-gfx",
+ "oqo-mod-arp",
+ "oqo-mod-chord",
  "oqo-mod-template",
  "oqo-module",
  "oqo-modules",
@@ -1560,6 +1562,8 @@ version = "0.0.0"
 name = "oqo-modules"
 version = "0.0.0"
 dependencies = [
+ "oqo-mod-arp",
+ "oqo-mod-chord",
  "oqo-mod-fm",
  "oqo-mod-saw",
  "oqo-module",

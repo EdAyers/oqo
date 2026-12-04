@@ -14,11 +14,11 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
-struct Rec {
-    w: usize,
-    h: usize,
-    items: usize,
-    bad_level: bool,
+pub(crate) struct Rec {
+    pub w: usize,
+    pub h: usize,
+    pub items: usize,
+    pub bad_level: bool,
 }
 
 impl Canvas for Rec {
@@ -38,7 +38,11 @@ impl Canvas for Rec {
 /// What each PNG captures, by file stem (`view-<name>.png`); printed in the report.
 pub fn caption(file: &str) -> Option<&'static str> {
     let stem = file.strip_suffix(".png")?.strip_prefix("view-")?;
-    STATES.iter().find(|s| s.0 == stem).map(|s| s.1)
+    STATES
+        .iter()
+        .find(|s| s.0 == stem)
+        .map(|s| s.1)
+        .or_else(|| crate::seq::caption(stem))
 }
 
 /// (name, caption, notes (scale degrees), params all set to, seconds the notes are held (None = never released)).
@@ -121,7 +125,7 @@ fn states(entry: &'static ModuleEntry) -> Result<Vec<State>, String> {
     Ok(out)
 }
 
-fn stage_signature(scene: &Scene) -> (usize, Vec<(char, u8)>) {
+pub(crate) fn stage_signature(scene: &Scene) -> (usize, Vec<(char, u8)>) {
     let (x0, y0, w, h) = ui::STAGE;
     let mut sig = Vec::new();
     let mut ink = 0;

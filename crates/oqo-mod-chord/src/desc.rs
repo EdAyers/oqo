@@ -4,8 +4,8 @@ pub const SIZES: [&str; 4] = ["DYAD", "TRIAD", "7TH", "9TH"];
 pub const SUS: [&str; 3] = ["OFF", "SUS2", "SUS4"];
 pub const INV: [&str; 4] = ["ROOT", "1ST", "2ND", "3RD"];
 pub const VOICING: [&str; 3] = ["CLOSE", "OPEN", "WIDE"];
-/// Longest strum (seconds between the notes of a chord).
-pub const MAX_STRUM: f32 = 0.08;
+/// Longest strum: the time from the first note of a chord to the last, in seconds.
+pub const MAX_STRUM: f32 = 0.12;
 
 static PARAMS: [ParamDesc; 5] = [
     ParamDesc::stepped("size", "SIZE", &SIZES, 1),

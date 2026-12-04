@@ -84,7 +84,12 @@ impl View for ChordView {
         }
         let strum = ctx.params[p::STRUM];
         if strum > 0.0005 {
-            canvas.text(0, ch - 1, &format!("strum {:.0}ms", strum * 1000.0), 0.4);
+            canvas.text(
+                0,
+                ch - 1,
+                &format!("strum {:.0}ms over the chord", strum * 1000.0),
+                0.4,
+            );
         }
     }
 }

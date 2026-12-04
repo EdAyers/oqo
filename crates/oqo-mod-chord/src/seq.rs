@@ -143,7 +143,7 @@ impl Sequencer for ChordSeq {
     ) {
         let pos = ctx.transport.sample_pos;
         let octave = ctx.scale.len().max(1) as i16;
-        let gap = (params.get(p::STRUM).clamp(0.0, MAX_STRUM) * self.sr) as u64;
+        let spread = (params.get(p::STRUM).clamp(0.0, MAX_STRUM) * self.sr) as u64;
         for ev in notes {
             self.flush(pos + ev.offset as u64, pos, out);
             match ev.msg {
@@ -170,6 +170,8 @@ impl Sequencer for ChordSeq {
                         mods.has(Mods::CTRL),
                         octave,
                     );
+                    // STRUM is the time the whole roll takes: n notes, n-1 gaps
+                    let gap = spread / (n as u64 - 1).max(1);
                     self.held[slot] = Held {
                         id: id.0,
                         n: n as u8,
@@ -375,8 +377,8 @@ mod tests {
     #[test]
     fn a_strum_spans_blocks_and_a_short_key_never_starts_the_late_notes() {
         let mut c = ChordSeq::new(48_000.0);
-        // STRUM param 0.01 s = 480 frames between notes
-        let p = [1.0, 0.0, 0.0, 0.0, 0.01];
+        // STRUM 0.02 s over three notes = 480 frames between notes
+        let p = [1.0, 0.0, 0.0, 0.0, 0.02];
         let mut ons = run(&mut c, &p, 0, 64, &[on(1, 0)]);
         for b in 1..20u64 {
             ons.extend(run(&mut c, &p, b * 64, 64, &[]));
