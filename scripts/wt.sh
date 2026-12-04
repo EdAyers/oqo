@@ -23,7 +23,20 @@ merge)
     [[ "$(git -C "$root" branch --show-current)" == main ]] || { echo "run from main" >&2; exit 1; }
     [[ -z "$(git -C "$root" status --porcelain)" ]] || { echo "main has uncommitted changes" >&2; exit 1; }
     [[ -z "$(git -C "$wt_dir" status --porcelain)" ]] || { echo "$slug worktree has uncommitted changes" >&2; exit 1; }
-    git -C "$wt_dir" rebase main
+    # Parallel branches that add crates always conflict on Cargo.lock: take the
+    # branch's lock and let cargo re-add the other members. Stop on anything else.
+    if ! git -C "$wt_dir" rebase main; then
+        while [[ -n "$(git -C "$wt_dir" diff --name-only --diff-filter=U)" ]]; do
+            if [[ "$(git -C "$wt_dir" diff --name-only --diff-filter=U)" != Cargo.lock ]]; then
+                echo "rebase conflict beyond Cargo.lock; resolve in $wt_dir, then rerun" >&2
+                exit 1
+            fi
+            git -C "$wt_dir" checkout --theirs Cargo.lock
+            (cd "$wt_dir" && cargo metadata --format-version 1 >/dev/null)
+            git -C "$wt_dir" add Cargo.lock
+            GIT_EDITOR=true git -C "$wt_dir" rebase --continue || true
+        done
+    fi
     (cd "$wt_dir" && just check)
     git -C "$root" merge --ff-only "$slug"
     echo "merged $slug into main. Update plans/roadmap.md / TODO.md, then: just wt-rm $slug"
