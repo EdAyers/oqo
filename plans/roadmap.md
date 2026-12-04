@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 1 in progress. Spikes done and merged (audio, input, wgpu decided). Next: gesture lab (`gesture-lab` track).
+> **Status:** Phase 1 done (absolute strips, N = 4). Next: Phase 2 (engine + module contract); Phase 1 polish items in `TODO.md`.
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -36,9 +36,8 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
 
 - **Number row (1–9)** → tracks / presets / loop variations, so each is one keystroke.
 - **4 letter rows** → the playing grid.
-- **Params per module = N**, where N is however many the trackpad can drive
-  well without looking (likely 2–4). Found in the gesture lab (Phase 1),
-  then frozen as a hard rule.
+- **Params per module = 4 (decided, gesture lab).** One per absolute
+  trackpad strip. Frozen as a hard rule.
 - **No hidden layers.** No shift-for-more-params. Each module gets at most
   **one action** (trackpad click / force-click), e.g. re-roll, freeze,
   tap. If a module needs more, it's two modules.
@@ -51,11 +50,26 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
 - **Chord mode.** Same grid, each key emits a diatonic chord; modifiers add
   7th / sus / inversion. todo: are these modes sequencers? can they be chained with sequencers?
 - Modifiers (shift / ctrl / opt) are layers. cmd is reserved for app-level things.
+- **The built-in keyboard holds at most 6 keys** and ghosts on some shapes
+  (both home rows, adjacent-row blocks; see `plans/gesture-lab.md`). Design
+  for ≤ 6 held keys; big chords come from chord/sequencer modules.
+- fn + letter triggers system shortcuts, so fn is not a usable modifier.
 - Hold `?` to overlay the key legend for the current mode.
 
 ### Trackpad
 
-Explore, don't decide. Candidates for the gesture lab:
+**Decided (gesture lab):** 4 vertical strips, **absolute** (position =
+value). Ed preferred these to relative strips, against his prior. Finger
+count selecting the param pair also played very well, and stays a
+candidate if 3-finger system gestures can be disabled for oqo.
+
+Findings: pressure has a floor (~20 raw) and a hard-push max (~4000, 0–1000
+comfortable), so it's not a reliable modulator. A haptic click per value step
+is distracting; one click on crossing into another lane may be better (to try).
+The system still takes 3/4-finger swipes, pinch, the right-edge swipe and
+cmd-tab (see TODO).
+
+Original candidates:
 
 - 4 vertical strips (encoder per strip)
 - two x/y pads (left/right halves)
@@ -244,7 +258,7 @@ to change.
 4. [x] move this plan to the new repo (+ copy of the OP-1 post in `docs/inspiration/`)
 5. [x] `just check` gate green on a placeholder Cargo workspace
 
-### Phase 1 — Gesture lab + latency check + derisk architecture choices
+### Phase 1 — Gesture lab + latency check + derisk architecture choices ✅
 
 goal is to make a 'hello world' with a minimal demonstration of all the io we need, graphics and a gesture lab
 whose purpose is to try to figure out a good first version of using trackpad as encoders so that we can pin down a parameter number.
@@ -261,6 +275,10 @@ Acceptance:
 - A trackpad mapping chosen, and N (params per module) frozen.
 - Can play keys with one hand and control params with the other without
   looking at the screen.
+
+Result ✅: key → samples to CoreAudio ~2.4ms median through the window path;
+rollover tested (max 6 keys); absolute strips chosen, N = 4. Ed: "all pretty
+fun!". Details in `plans/gesture-lab.md` and `plans/spike-*.md`.
 
 ### Phase 2 — Engine + module contract
 

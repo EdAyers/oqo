@@ -3,11 +3,19 @@
 Issue tracker. The lead session edits this file; workers note new issues in
 their track file and the lead copies them here on merge.
 
-## Phase 1: gesture lab + derisk
+## Phase 1 polish (from Ed playing the gesture lab)
 
-- [ ] Gesture lab track (`plans/gesture-lab.md`): wgpu window + multitouch + synth, mapping variants; pick a mapping and freeze N.
-- [ ] Pressure calibration: max raw `pressure` on the built-in trackpad (Ed, in the gesture lab).
-- [ ] Keyboard rollover/ghosting on grid chord shapes (Ed, in the gesture lab).
+- [ ] Disable system gestures for oqo only (not system-wide): 3-finger swipe up (Mission Control), 4-finger pinch in/out, swipe in from the right edge (Notification Center), cmd-tab. Investigate kiosk `NSApplicationPresentationOptions`, an active event tap swallowing gesture events while focused (spike-input's `--grab`), others. Unblocks the finger-count mapping.
+- [ ] Default to windowed (not fullscreen) for now so the Pi terminal stays reachable.
+- [ ] Esc releases the trackpad/cursor back to the system (toggle) instead of quitting; quit on cmd-q.
+- [ ] Haptics: try one click when a finger is about to cross into another lane, instead of a click per value step.
+- [ ] Pressure: if used at all, scale 0–1000 raw, optional modifier only.
+
+## Phase 1 ✅
+
+- [x] Gesture lab: absolute strips chosen, N = 4; finger count is the runner-up.
+- [x] Pressure calibration: floor ~20, hard max ~4000, comfortable 0–1000.
+- [x] Keyboard rollover: max 6 keys, ghosting on some shapes; fn + letter hits system shortcuts.
 - [x] Spike: raw multitouch + key capture (`spike-input`): own dlopen FFI, ~126Hz, no permissions. Terminal key capture abandoned (Ghostty), keys move to the GUI window.
 - [x] Spike: low-latency audio (`spike-audio`): cpal + rtrb, 64 frames, ~2ms key → CoreAudio.
 - [x] Spike: graphics stack (`spike-gfx`): wgpu chosen.
