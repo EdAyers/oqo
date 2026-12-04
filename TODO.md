@@ -11,7 +11,10 @@ their track file and the lead copies them here on merge.
 - [ ] Ed: listen to `just run --module fm` (index follows the host ADSR).
 - [x] M3: ENV page (host ADSR) + shift → SETTINGS (mode, glide, voices, bend); host poly/mono/legato/glide, 3ms steal fade; harness `modes` check.
 - [ ] Ed: try M3 (`just run --module saw`), see Try it in `plans/voices.md`. Check: MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
-- [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).
+- [x] M4: clock + SONG page (tempo strip, tap tempo, key, scale), two sequencer slots, `chord` + `arp` modules, sequencer harness + template.
+- [ ] Ed: try M4 (`just run --module saw --shape chord --play arp --vol 0.1`), see Try it in `plans/sequencers.md`.
+- [ ] Trackpad click as the module action (Space is a stand-in).
+- [ ] Force-release a sequencer slot's sounding notes on swap (M6).
 - [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
 - [ ] M6: effect slots + click-free swaps.
 - [ ] M7: module picker.
@@ -36,6 +39,8 @@ their track file and the lead copies them here on merge.
 - [x] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format → `crates/oqo-io` (JSONL, v0).
 
 ## Tooling
+
+- [ ] `oqo --help` (unknown flags currently launch the app).
 
 - [ ] Numeric values for stepped params (`Stepped { labels, values }`) so DSP and view share one table.
 - [ ] Harness for sequencer/effect/modulator kinds as they land (M4–M6).

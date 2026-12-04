@@ -536,6 +536,43 @@ sections above where they disagree. Source: `plans/engine.md`.
 
 How to write a module in practice: [`writing-modules.md`](writing-modules.md).
 
+# Amendments from M4 (sequencers)
+
+Source: `plans/sequencers.md`. These override earlier sections where they
+disagree.
+
+1. **Sequencer hosting (§5, §10)**: the engine runs `keys > slot 0 > slot 1 > instrument`; an empty
+   slot copies its input. Notes enter at sub-block starts (commands cut blocks); each stage's
+   output is stable-sorted by `offset` and the instrument is rendered in pieces between the final
+   events, so chained notes are sample-exact. `Engine::set_sequencer(slot, entry, seed)` (control
+   thread, before running; swapping live stays `Command::Swap`, M6). Seeds are per track and slot.
+   Sink capacity is 64 events per stage per sub-block; overflow counts into `Reply::Dropped`.
+2. **Clock (§10)**: beat position is `anchor_beat + (sample - anchor_pos) / frames_per_beat`,
+   re-anchored when the tempo changes (exact, independent of block splits). `Transport` is
+   unchanged; added `Transport::frame_of_beat(beat, sr)` and the rule "fire grid steps at
+   `ceil(x - 1e-6)`". `playing` is always true.
+3. **Host params (amendment 14)**: `Slot::Host` grows TEMPO, KEY, SCALE (indices 8-10; `HOST_PARAMS`
+   has 11) = the SONG page. The engine derives tempo and the global `Scale` from them;
+   `Command::SetScale/SetTempo` still work (tests, harness) but the session uses params. `Unit::Bpm`
+   added. `Command::SetTempo` has no `at` (applies at the next sub-block); the param route is timed.
+4. **Actions (amendment 10)**: `Command::Action { slot: Sequencer(i), phase }` reaches that slot's
+   `actions` at the start of the sub-block it lands in (offset 0). Instrument/Host-slot actions are
+   ignored (the harness uses them as no-op splits).
+5. **Telemetry / snapshot**: `Shared.seq[i]` and `seq_params[i]` (12 words) per slot, in
+   `Snapshot.seq`; the view of a sequencer page gets its own params and telemetry as `ViewCtx`.
+6. **Page and key map (open question 3, amended)**: ring = instrument pages, ENV, shape pages,
+   play pages; shift+←/→ = ENV then SONG; SETTINGS = shift layer of ENV (as before). Space = click
+   stand-in, Tab = tap tempo.
+7. **Ids**: generated notes use `(1 << 40) | n`; derived notes `id.child(i)` (i < 16). A sequencer
+   emits exactly one Off per On (including cancelling pending strum notes); the harness enforces it.
+8. **Sequencer harness (§9 "each checkable")**: balanced, grid, params, chunks, determinism,
+   realtime, cpu, view, as in writing-modules.md §7. Chunk independence for sequencers = same notes
+   at the same samples for any callback size and any sub-block cut; consequence for authors: merge
+   input events and steps in time order.
+9. Not built (needs M6): force-releasing a slot's sounding notes on swap; sequencer hot swap.
+10. `NoteMsg` stream into the engine is bounded at 64 events per sub-block (a block of commands
+    that land together, e.g. a huge replay chord, drops the rest and counts them).
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless
