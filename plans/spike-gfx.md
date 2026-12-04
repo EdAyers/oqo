@@ -1,6 +1,6 @@
 # Spike: graphics stack for the character-grid UI
 
-> **Status:** done, awaiting Ed's `just try` verdict. **Branch:** spike-gfx
+> **Status:** done. **Branch:** spike-gfx
 
 ## Decision
 Which graphics stack for oqo's screen: wgpu grid renderer vs raylib vs webview.
@@ -123,3 +123,4 @@ data (`lab-gfxscene`) is renderer-agnostic, which is the part to keep.
 - Frame-time numbers are CPU-side intervals from the app, not GPU timestamps.
 
 ## Decisions / feedback
+- Ed: gfx-wgpu "looks fantastic". Decision: **wgpu**. Webview not pursued; raylib dropped.
