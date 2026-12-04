@@ -1,6 +1,6 @@
 # Engine skeleton (Phase 2, M1)
 
-> **Status:** M1 built, verified headless + short live runs; **waiting on Ed's `just run`** (Try it). **Branch:** engine
+> **Status:** done, Ed played it (quick play: no hangs or clicks). **Branch:** engine
 
 ## Goal
 The first real (non-lab) oqo: the gesture-lab synth rebuilt as the first
@@ -132,5 +132,8 @@ Checklist (say what feels off, not why):
 9. `Unit` has no way to say "Q" (RES shows `0.80`); `#[non_exhaustive]` makes `Unit::Q` an easy addition if wanted.
 
 ## Decisions / feedback
+
+Ed had a quick play: no hanging notes or clicks heard. Merged; the rest of
+the Try it checklist can be revisited as later milestones land.
 - Platform boundary is now a test (`edge_boundary.rs`), not a convention.
 - Ideas I did not build (for the lead to triage into TODO): (a) page-turn feedback / a transient tab flash; (b) `just try`-style per-strip haptics for lane crossings (TODO Phase 1 polish item, still open); (c) the system-gesture suppression TODO is untouched; (d) a scripted `just verify-live` that runs `--selftest` and fails if p50 > 4 ms (the numbers are stable enough to gate on); (e) rtsan for locks/syscalls (the engine takes no locks by construction: `Cell` is atomics; the callback's `rtrb` pop is wait-free; telemetry reads by the UI never block the writer).
