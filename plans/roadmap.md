@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0 (contract) and M1 (engine skeleton, `just run`) done; next: M2, module authoring workflow (`authoring` track).
+> **Status:** Phase 2 in progress. M0 (contract), M1 (engine, `just run`), M2 (authoring: `just new-module`, harness) done; next: M3, envelope page + voice modes.
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -343,7 +343,7 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
 - **M1 — Engine skeleton. ✅** The gesture-lab synth as the first module on the
   real host: absolute strips, generic param screen, record/replay → WAV +
   PNG. Includes the Phase 1 polish (windowed, Esc releases the trackpad).
-- **M2 — Module authoring workflow.** `just new-module <name>`, an automatic
+- **M2 — Module authoring workflow. ✅** `just new-module <name>`, an automatic
   harness for every module (offline render, NaN/level, each param audibly
   matters, viz PNG, no allocation), a doc a fresh agent can follow. Proof: an
   agent writes a second module in one sitting.

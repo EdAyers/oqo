@@ -7,7 +7,8 @@ their track file and the lead copies them here on merge.
 
 - [x] M0: module contract v1 (`docs/modules.md`, `crates/oqo-module`), fit-tested against 8 modules; Ed accepted all recommendations.
 - [x] M1: engine skeleton (`just run`): SAW module on the real host, windowed, Esc toggles capture, replay → WAV + PNG; latency unchanged (~2.3ms).
-- [ ] M2: module authoring workflow (`just new-module`, harness, doc) (`authoring` track).
+- [x] M2: module authoring workflow: `just new-module`, `just module`, automatic harness in `just check`, `docs/writing-modules.md`. Proven by a fresh agent writing `fm` from the doc alone.
+- [ ] Ed: listen to `just run --module fm` (index follows the host ADSR).
 - [ ] M3: envelope page + voice modes.
 - [ ] M4: sequencer kind (scale degrees, clock, arp, chord → arp).
 - [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
@@ -34,6 +35,10 @@ their track file and the lead copies them here on merge.
 - [x] Define the first record/replay types (`TouchFrame`, `KeyEvent`) and a log format → `crates/oqo-io` (JSONL, v0).
 
 ## Tooling
+
+- [ ] Numeric values for stepped params (`Stepped { labels, values }`) so DSP and view share one table.
+- [ ] Harness for sequencer/effect/modulator kinds as they land (M4–M6).
+- [ ] Bump wgpu (silenced `block` future-incompat note in `.cargo/config.toml`).
 
 - [ ] `just verify-live`: run `oqo --selftest`, fail if key → CoreAudio p50 > 4 ms.
 - [ ] Page-turn feedback (transient tab flash) when switching pages.

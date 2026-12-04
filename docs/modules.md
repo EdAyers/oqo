@@ -454,7 +454,7 @@ shared mutable memory between modules and host. A WASM host would implement
 traits are Rust-first because M1–M2 must be fast to write; the data layout is
 what we freeze.
 
-# Amendments from M1 (engine skeleton)
+# Amendments from M1 (engine skeleton) and M2 (authoring)
 
 Found while implementing the host (`crates/oqo-engine`); these override the
 sections above where they disagree. Source: `plans/engine.md`.
@@ -472,14 +472,29 @@ sections above where they disagree. Source: `plans/engine.md`.
    64-frame grid, so output doesn't depend on callback size; a command stamped
    inside the ≤63-frame look-ahead lands late, never early.
    `Command::set_at` re-stamps timed commands (replay).
-5. **Smoothing:** per sub-block `1 - e^(-n/τ)`, then linear within the
-   sub-block (voices see piecewise-linear param curves). Module chunk
-   independence tests must split at fixed positions, not arbitrary ones.
+5. **Voices see split-independent values (revised in M2).** The host renders
+   on a global 64-frame grid and also cuts at command times; modules never
+   see either. `VoiceCtx.env` is an `EnvBlock`: the host envelope exactly per
+   frame (`env.at(i, n)`, `from`, `to`), the same numbers the host multiplies
+   the output by. Params are smoothed once per 64-frame cell; each `Ramp` is a
+   slice of that cell's line, so `ramp.at(i, n)` is bit-identical however the
+   cell is cut (stepped params jump at the cell start). A param command lands
+   at the next cell start (≤63 frames, ~1.3ms); note events stay
+   sample-exact. Host-envelope voices are freed on the exact frame their
+   envelope falls below 1e-4. `Ramp` fields are private (`Ramp::new/flat`).
+   The harness `chunks` check compares against the unsplit render at 1e-4 of
+   peak.
 6. `Voice::start` gets a `VoiceCtx` with `frames = 0`; params/pitch/env valid.
 7. **`Swap` must not free on the audio thread** (`assert_no_alloc` aborts on
    frees). For M6: params travel inside the module box or a fixed array, and
    old module + any heap data go back via `Reply::Retired`.
 8. `Unit` may gain `Q` (it's `#[non_exhaustive]`).
+9. **`EnvPolicy::Own`** is honoured: no host ADSR; the voice lives until it
+   reports done.
+10. **Actions (for M4):** a module must ignore a `Release` it never saw a
+   `Press` for (the harness uses no-op releases to force splits).
+
+How to write a module in practice: [`writing-modules.md`](writing-modules.md).
 
 # 12. Prior art and what was borrowed
 
