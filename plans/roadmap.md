@@ -37,7 +37,7 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
 - **Number row (1–9)** → tracks / presets / loop variations, so each is one keystroke.
 - **4 letter rows** → the playing grid.
 - **Params per module = 4 (decided, gesture lab).** One per absolute
-  trackpad strip. This freezes the *standard surface*, not the contract:
+  trackpad strip. This freezes the _standard surface_, not the contract:
   params are typed (continuous / bipolar / cyclic / stepped-categorical), and
   the surface that maps touches to params is a host layer, so other gestures
   (twist, scroll, raw touch for an XY instrument) stay possible later.
@@ -142,19 +142,6 @@ change. To revisit after playing with it.
 - Assigning a target without a pointer is the hard UX part: prototype it
   (e.g. hold the modulator's key, touch the target strip on any page).
 
-Earlier notes:
-
-- Hold record and twiddle: the movement loops over the **track's loop length**.
-- One motion lane per param. Twiddling again overwrites; a dedicated gesture clears it.
-- Envelope follower (sidechain from any track) is the only non-performed
-  modulation source, because sidechain can't be played by hand.
-- Elektron-style p-locks (values per step) can live inside step-sequencer
-  modules rather than being a global system.
-
-One reason why you might still want lfo modules other than motion recording is for things like envelope following, random etc.
-I'm tempted to say that motion recording should be implemented as an lfo module.
-counterpoint; most lfos are added _after_ playing with the parameter manually first.
-
 ### Arrangement: looper (decided-ish)
 
 - Tracks are loops; loop length is snapped to bars, set by the first recording.
@@ -230,8 +217,8 @@ Shape (decided, Phase 2 brainstorm; details in `docs/modules.md` once M0 lands):
   (A D S R) whose shift layer holds technical settings (portamento,
   poly/mono/legato, voice count, bend range). Shift here is fine: settings,
   not performance.
-- **Host-managed voices.** A *note* is an event (pitch, velocity, start,
-  end); a *voice* is one running copy of the instrument's DSP playing a note.
+- **Host-managed voices.** A _note_ is an event (pitch, velocity, start,
+  end); a _voice_ is one running copy of the instrument's DSP playing a note.
   Module authors write one voice; the host allocates/steals, runs the
   per-voice envelope and the mono/legato/glide policy. Engines with their own
   envelope (Plaits' LPG) can opt out; drum kits/samplers get the raw
@@ -304,7 +291,7 @@ to change.
 1. [x] decide on a name - let's go with 'oqo', it doesn't mean anything
 2. [x] make a new repo in ~/oqo (local only, no remote)
 3. [x] decide on agentic software methodology - eg conventions on planning, inter-agent communication, worktrees etc.
-   → [`docs/methodology.md`](../docs/methodology.md), `AGENTS.md`, `.agents/skills/`, `.pi/`
+       → [`docs/methodology.md`](../docs/methodology.md), `AGENTS.md`, `.agents/skills/`, `.pi/`
 4. [x] move this plan to the new repo (+ copy of the OP-1 post in `docs/inspiration/`)
 5. [x] `just check` gate green on a placeholder Cargo workspace
 
