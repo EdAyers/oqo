@@ -298,18 +298,23 @@ Applies to `Kind::Voiced`. The author writes one `Voice`; `create` returns
 
 - **Allocation**: reuse the voice with the same `NoteId`, else a free voice,
   else steal: quietest voice in release, else oldest. Count limit =
-  `VOICES` setting.
+  `VOICES` setting. A stolen voice is not cut: it fades out over 3 ms (host
+  gain, linear; the envelope is frozen) and only then does the host call
+  `start` for the new note, so `start` may reset anything without clicking.
 - **Host envelope** (`EnvPolicy::Host`, default): per-voice ADSR, run by the
   host, params on the ENV page. The host multiplies the voice's output by it
   and passes it as `ctx.env: Ramp` too, so a voice can use it for a filter
   sweep (`ENV` amount param in the saw synth). A voice is freed when its
   release has ended. Velocity is passed to the voice, the module decides what
   it does (amp, brightness).
-- **Mono / legato / glide**: host policy. Mono = one voice, last-note priority
-  from a note stack; retrigger every new note. Legato = same but a note
-  played while another is held does *not* retrigger: `VoiceStart.retrigger =
-  false`, the pitch glides. `GLIDE` is a one-pole in semitone space; the voice
-  receives the result as `ctx.pitch: Ramp` (fractional MIDI incl. bend).
+- **Mono / legato / glide**: host policy, settings `MODE`, `GLIDE` on the
+  SETTINGS page. Mono = one voice following the top of a 16-deep note stack
+  (last-note priority, note memory: releasing the top key returns to the key
+  still held below it); every note change re-attacks (via the steal fade).
+  Legato = same, but while any key is held the envelope is not retriggered and
+  `start` is **not called**: the pitch simply moves (the voice must not need to
+  know). `GLIDE` is constant-time and linear in semitones (amendment 11); the
+  voice receives it as `ctx.pitch: Ramp` (fractional MIDI incl. bend).
 - **Opt-out of the envelope** (`EnvPolicy::Own`): no host ADSR, no ENV page,
   `ctx.env` = 1; the voice reports `VoiceStatus::Done` when silent. For Plaits
   (LPG), or a pluck.
@@ -493,6 +498,41 @@ sections above where they disagree. Source: `plans/engine.md`.
    reports done.
 10. **Actions (for M4):** a module must ignore a `Release` it never saw a
    `Press` for (the harness uses no-op releases to force splits).
+
+11. **Glide is constant-time and linear in semitones** (not a one-pole, §6):
+    the pitch reaches the new note exactly `GLIDE` after it, so a sub-block of
+    the glide *is* a `Ramp` (the corner where it arrives is a block split).
+    `ctx.pitch.at(i, n)` is therefore exact however the host cuts the block;
+    a voice must derive its frequency from it per frame (`exp2` per sample,
+    or only while `pitch.from != pitch.to`), not interpolate Hz between
+    `from` and `to`. Glide applies in every mode: a note starts at the
+    previous note's pitch (in poly too, each new voice from the latest note;
+    in mono/legato from the sounding voice). A pitch *step* (legato with no
+    glide, bend) lands on its own sub-block start.
+12. **Steal fade and `start`** (§6): fade 3 ms, then `start` on the same
+    instance. The fade end is an engine-internal split point like a command
+    time, so renders stay independent of callback size. A note released before
+    its voice finished fading still sounds (attack, then release): nothing is
+    dropped. `Engine::set_steal_fade_ms` exists for tests (0 = hard restart).
+13. **`VoiceStart.retrigger` is always `true`**: legato continuation is the
+    host's business and does not call `start` (the brief's "every module gets
+    them for free"). The field stays for a future "voice wants to know".
+14. **Host params** (`Slot::Host`) are now `env.a/d/s/r` (ENV page) and
+    `mode` (poly/mono/legato), `glide`, `voices` (1-8), `bend` (0,1,2,5,7,12,24
+    st) on SETTINGS. SETTINGS is the shift layer of ENV (holding shift on
+    ENV shows it; shift+←/→ from any page jumps to the host pages). A module
+    with `EnvPolicy::Own` has no ENV page; SETTINGS is then an ordinary last
+    page of the ring, and a one-voice module's SETTINGS has no VOICES strip.
+    `VOICES` starts at the module's `default_voices` (`defaults_norm`), clamped
+    to `max_voices`; mono/legato ignore it. `BEND` clamps `NoteMsg::Bend`
+    (still sent by nobody, open question 6).
+15. **`VoiceTel.stage`** (0 attack, 1 decay/sustain, 2 release, 3 being
+    stolen): lets a view place a voice on the envelope. `released` is also true
+    while stolen. Host telemetry grew from 71 to 87 words.
+16. **A module's own filter-amount param is not ENV.** The ENV page is the
+    host's and identical for every module; SAW's "how far the envelope opens
+    the filter" stays a module param on its engine page, relabelled `SWEEP` so
+    the strip is not confused with the ENV page.
 
 How to write a module in practice: [`writing-modules.md`](writing-modules.md).
 

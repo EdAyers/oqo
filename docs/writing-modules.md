@@ -88,7 +88,7 @@ fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> 
   | `frames` | `usize` | frames in this call (1..=64) |
   | `sample_rate` | `f32` | Hz |
   | `params` | `&ParamBlock` | `get(i)` end value; `ramp(i)` a `Ramp`; `index(i)` stepped choice (`usize`) |
-  | `pitch` | `Ramp` | fractional MIDI note, glide + bend included |
+  | `pitch` | `Ramp` | fractional MIDI note, glide + bend included; **linear in semitones** over the call: read `pitch.at(i, n)` per frame (see below) |
   | `gate` | `bool` | key held (false once released) |
   | `env` | `EnvBlock` | host envelope 0..1, `env.at(i, n)` per frame; `from`/`to` at the ends. Always 1 under `Own` |
   | `velocity` | `f32` | 0..1 |
@@ -102,8 +102,17 @@ fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> 
   drive anything audible from them (use them for slow decisions only). Param
   values are smoothed and include modulation; a param change lands within
   64 frames. Note-ons land on their exact frame.
+- **Pitch and glide:** the host does poly/mono/legato/glide for you. While a
+  glide runs, `ctx.pitch` moves within the call, so compute your frequency
+  per frame, `midi_hz(ctx.pitch.at(i, n))` (the saw does the `exp2` per sample
+  only while `pitch.from != pitch.to`); never `from`/`to` once per call, or Hz
+  interpolated between them: the harness `modes` check fails that ("changes
+  by x% of peak when the host splits sub-blocks"). Legato notes and glides
+  never call `start`: keep your phases continuous when the pitch changes.
 - `ctx.gate`, `ctx.velocity` as above.
-- `start(&mut self, note, ctx)`: a note begins on this voice. Reset phases here.
+- `start(&mut self, note, ctx)`: a note begins on this voice. Reset phases here:
+  the host fades a stolen voice out (3 ms) before calling it, so a reset never
+  clicks. It is not called for a legato continuation.
 - `reset()`: forget everything (called when the voice is freed).
 - Per-voice state only. Voices share nothing (the host gives each its own
   struct; telemetry is the one shared thing: write only your slice).
@@ -151,6 +160,7 @@ happened with numbers, then what to do.
 | `realtime` | any allocation or free during process/start/reset | preallocate in `create` |
 | `chunks` | output differs > 0.01% of peak (-80 dB; the saw and fm differ by exactly 0) when the host cuts `process` calls at other places (every 61 frames, every frame near notes, fibonacci). The message names the note event nearest the first difference | advance state by `ctx.frames`, not per call; use `.at(i, n)`, not `.to`, for audible values; no per-call LFO steps |
 | `release` | voices still active 2.5 s after note-off, or sound after they are freed | return `Done` (Own policy), clear state in `reset` |
+| `modes` | in any of 7 voice-mode scenarios (poly, poly+glide, mono, legato, mono+glide, legato+glide, 2 voices with steals): NaN, a voice still active 2.6 s after the last note-off, a **click** (a sample-to-sample jump > 2x the settled sound's, in the first ms after the host moves a sounding voice) or output that changes > 0.01% of peak when sub-blocks are split | derive pitch from `ctx.pitch.at(i, n)` per frame; keep phases continuous; return `Done` |
 | `cpu` | > 3% of a core per voice at 48 kHz | cheaper inner loop |
 | `view` | panics at any canvas size, draws nothing, (warn) looks the same idle/one note/chord | see the message |
 

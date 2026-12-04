@@ -218,5 +218,10 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
     {
         rep.artifacts.push(p);
     }
+    if let Some(dir) = &opt.out_dir
+        && let Ok(Some(p)) = checks::modes_wav(entry, dir)
+    {
+        rep.artifacts.push(p);
+    }
     rep
 }

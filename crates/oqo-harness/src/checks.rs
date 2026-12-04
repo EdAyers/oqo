@@ -669,7 +669,7 @@ pub fn scenarios(d: &ModuleDesc) -> Vec<Scenario> {
         scenario("poly", &[], &line(), &[], 0.0),
         scenario("poly+glide", &[glide(0.12)], &line(), &[], 0.0),
         scenario("mono", &[mono], &line(), &ev, FADE_S + 0.001),
-        scenario("legato", &[legato], &line(), &ev, 0.02),
+        scenario("legato", &[legato], &line(), &ev, 0.005),
         scenario(
             "mono+glide",
             &[mono, glide(0.2)],
@@ -677,7 +677,7 @@ pub fn scenarios(d: &ModuleDesc) -> Vec<Scenario> {
             &ev,
             FADE_S + 0.001,
         ),
-        scenario("legato+glide", &[legato, glide(0.2)], &line(), &ev, 0.22),
+        scenario("legato+glide", &[legato, glide(0.2)], &line(), &ev, 0.005),
     ];
     if matches!(d.kind, Kind::Voiced { spec, .. } if spec.max_voices > 2) {
         // two voices, ten notes 0.6 s apart: the 3rd on steal a sounding voice, each at
@@ -957,6 +957,28 @@ pub fn demo_wav(entry: &'static ModuleEntry, dir: &Path) -> std::io::Result<Opti
     std::fs::create_dir_all(dir)?;
     let path = dir.join("demo.wav");
     analysis::write_wav(&path, &p.l, &p.r, SR as u32)
+        .map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(Some(path))
+}
+
+/// The voice modes in a row (poly, mono, legato, mono+glide, legato+glide), 8 s each,
+/// to listen to: the same notes in every mode.
+pub fn modes_wav(entry: &'static ModuleEntry, dir: &Path) -> std::io::Result<Option<PathBuf>> {
+    let (mut l, mut r) = (Vec::new(), Vec::new());
+    for sc in scenarios(entry.desc) {
+        if !["poly", "mono", "legato", "mono+glide", "legato+glide"].contains(&sc.name) {
+            continue;
+        }
+        let Ok(p) = rig::play(entry, &sc.script, 256) else {
+            return Ok(None);
+        };
+        let n = (8.0 * SR) as usize;
+        l.extend_from_slice(&p.l[..n.min(p.l.len())]);
+        r.extend_from_slice(&p.r[..n.min(p.r.len())]);
+    }
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join("modes.wav");
+    analysis::write_wav(&path, &l, &r, SR as u32)
         .map_err(|e| std::io::Error::other(e.to_string()))?;
     Ok(Some(path))
 }
