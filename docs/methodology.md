@@ -24,20 +24,20 @@ don't block on the human), but deliberately much smaller.
 
 ## Where state lives
 
-| What | Where | Who writes |
-| --- | --- | --- |
-| Design, decisions, phase status | `plans/roadmap.md` | lead only |
-| Issue list | `TODO.md` | lead only |
-| Per-track working doc | `plans/<track>.md` | the worker that owns the track, on its branch |
-| Evergreen docs (how things work) | `docs/` | anyone, via a branch |
-| Ed's writing | `docs/inspiration/` | Ed only |
-| Throwaway prototypes, logs, renders | `scratch/` (gitignored) | anyone |
-| Pause/resume notes | `plans/<track>.md` → "Resume" section | worker |
+| What                                | Where                                 | Who writes                                    |
+| ----------------------------------- | ------------------------------------- | --------------------------------------------- |
+| Design, decisions, phase status     | `plans/roadmap.md`                    | lead only                                     |
+| Issue list                          | `TODO.md`                             | lead only                                     |
+| Per-track working doc               | `plans/<track>.md`                    | the worker that owns the track, on its branch |
+| Evergreen docs (how things work)    | `docs/`                               | anyone, via a branch                          |
+| Ed's writing                        | `docs/inspiration/`                   | Ed only                                       |
+| Throwaway prototypes, logs, renders | `scratch/` (gitignored)               | anyone                                        |
+| Pause/resume notes                  | `plans/<track>.md` → "Resume" section | worker                                        |
 
 Coordination is through files in git, never through agents talking to each
 other. Each worker writes only its own track file, so status lands atomically
 with the code, and there are no merge conflicts on shared docs
-(*separate before serializing shared state*). When a branch is merged, the
+(_separate before serializing shared state_). When a branch is merged, the
 lead updates the roadmap/TODO from the track file.
 
 ## The lifecycle of a task
