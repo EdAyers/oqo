@@ -305,6 +305,9 @@ pub struct VoiceStart {
 }
 
 pub struct VoiceCtx<'a> {
+    /// Which of the module's voices this is (0-based): voices share one
+    /// `Telemetry`, so write only your own slice of it.
+    pub index: usize,
     pub frames: usize,
     pub sample_rate: f32,
     pub params: &'a ParamBlock<'a>,

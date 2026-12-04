@@ -1,6 +1,6 @@
 # Module contract (Phase 2, M0)
 
-> **Status:** in progress. **Branch:** module-contract
+> **Status:** done, waiting on Ed's review. **Branch:** module-contract
 
 ## Goal
 Write `docs/modules.md`: the module contract, on paper, precise enough that
@@ -56,16 +56,37 @@ breaks, not to reopen settled points (if you think one is wrong, say so under
 - Keep the doc readable by Ed: lead with a one-page summary, put detail after.
 
 ## Done when
-- [ ] `docs/modules.md` written, summary first.
-- [ ] All 8 fit-test modules sketched, friction recorded.
-- [ ] Open questions + recommendations listed.
-- [ ] `just check` passes (if you add a types crate).
+- [x] `docs/modules.md` written, summary first.
+- [x] All 8 fit-test modules sketched, friction recorded (§13, §14).
+- [x] Open questions + recommendations listed (end of doc).
+- [x] `just check` passes (types crate `crates/oqo-module`: param maths, Scale, descriptor validator, 8 declared modules, chord→arp run through the `Sequencer` trait).
 
 ## Try it (for Ed)
-Read `docs/modules.md` (summary + fit test). Checklist: (fill in)
+Read `docs/modules.md`: the Summary, then §13 Fit test, §14 bends, Challenges,
+Open questions. Checklist:
+- [ ] Does the one-page summary match what you want a module to be?
+- [ ] Challenge 1 (shift) and Challenge 2 (2 sequencer slots): agree?
+- [ ] Relative strips for cyclic / many-choice params (F1, F10): acceptable?
+- [ ] Decay living on the ENV page (F9, question 5): acceptable?
+- [ ] Delay as stepped TIME + FINE (F5, question 10): your taste call.
+- [ ] Anything in the 8 module sketches you'd never want to play?
+`cargo test -p oqo-module` runs the declarations and the chord → arp chain.
 
 ## Assumptions
+- Block/control rate: sub-blocks of ≤64 frames, split at every note/action; params and modulation per sub-block with a `Ramp`; no audio-rate modulation.
+- Audio bus: stereo planar f32. Param storage: normalised f32; modules get plain values.
+- Param limits: ≤7-char names, 4 per page, ≤3 engine pages (≤12 params).
+- Telemetry: fixed 64 × f32 latest-value cell per module, events as counters.
+- Host pages: ENV (A D S R); shift SETTINGS (MODE, VOICES, GLIDE, BEND); MOD page = three bipolar depths. All under `Slot::Host`, same `ParamDesc` machinery.
+- Two sequencer slots, three modulator slots per track (see Challenge 2).
+- Modulators cannot target modulator params (no cycles by construction); sidechain reads the other track's previous sub-block.
+- Swap carries params + held notes, 20 ms linear crossfade, old module returned for off-thread drop.
+- NoteId is u64 with derived children (`id<<4|i`). Mods = ctrl/opt only.
+- Grid layout: key right +1 degree, row up +3 degrees; `KeyLayout::Pads` for kits. Octave shift lives in the keyboard layer.
+- Plaits via FFI is the recommended route (not decided).
+- The crate is a *sketch*: not wired into the workspace's other crates; M1 may move/rename freely. Trait objects are Rust-first; the frozen thing is the data layout.
 
 ## Challenges
+Full text in `docs/modules.md` §Challenges. Short list: (1) shift is both the settings layer and a chord modifier; (2) chord → arp needs two sequencer slots, the roadmap shows one; (3) "every instrument gets a host envelope page" is false for Plaits and kits; (4) absolute strips don't fit cyclic and many-choice stepped params; (5) "row = a fourth" is 3 degrees only in 7-note scales; (6) "N params" became up to 12 across pages.
 
 ## Decisions / feedback

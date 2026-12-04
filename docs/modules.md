@@ -1,0 +1,750 @@
+# The oqo module contract
+
+> **Status:** M0 draft for Ed's review (track `module-contract`). Paper plus a
+> types-only crate, [`crates/oqo-module`](../crates/oqo-module), that compiles
+> the shapes and validates the eight fit-test modules. No engine yet (M1).
+> Decisions already settled in `plans/roadmap.md` are not reopened here; where
+> the fit test says one is wrong or incomplete it is listed under
+> [Challenges](#challenges), not silently changed.
+
+# Summary (read this, skip the rest unless curious)
+
+**A module is DSP + params + pages + one action + a view + presets.** The
+author writes plain Rust against four small traits. The host does everything
+generic: stores params, smooths them, records them, modulates them, allocates
+voices, runs the envelope, crossfades swaps.
+
+```
+per track:  keys ─▶ sequencer ─▶ sequencer ─▶ instrument ─▶ colour ─▶ space ─▶ track
+                    (chord)      (arp)        (voices)       fx        fx
+            modulator ×3, each pointing at ONE param anywhere on the track
+```
+
+**Four kinds**
+
+| kind | in → out | examples |
+|---|---|---|
+| sequencer | notes → notes | chord mode, arp, tombola |
+| instrument | notes → audio | saw synth, Plaits (host voices), drum kit (raw notes) |
+| effect | audio → audio | delay (slot: colour / space / glue) |
+| modulator | (notes, sidechain) → one control value | LFO, envelope follower, random |
+
+**Params.** Four types: *continuous*, *bipolar* (0 at centre), *cyclic*
+(wraps, no ends), *stepped* (labelled choices). The host stores each as one
+normalised number `0..1`; the module receives a plain value (Hz, seconds, an
+index) per ≤64-frame block, with a ramp from the previous block. Modulation is
+added by the host on top of the base value; smoothing is host-side. Each
+param has a stable string id (presets and saved projects use it) and a ≤7
+char name (a strip column).
+
+**Pages.** 4 params per page, ≤3 engine pages per module (≤12 params). Host
+pages follow: ENV (A D S R) and, under shift, SETTINGS (mode, voices, glide,
+bend) for voiced instruments; plus the track's MOD page. **One action** per
+module = trackpad click (press and release are both delivered: LATCH, FREEZE,
+SHAKE, RETRIG).
+
+**Notes are scale degrees.** `NoteOn{id, degree, chroma, velocity}`; the host
+resolves them to pitch with the global scale just before voices (raw
+instruments get both). Chords are stacks in degree space (`+0 +2 +4`), so
+chord mode and arp are scale-aware for free and chain by plain composition.
+
+**Voices.** The author writes *one* voice. The host allocates/steals, runs a
+per-voice ADSR, applies poly / mono / legato / glide. Opt-outs: engines with
+their own envelope (Plaits) and raw instruments (drum kits, samplers).
+
+**Modulation.** Base value (strip, motion recording) + up to 3 modulators per
+track, one target each, depth set by the host. Modulators can't target
+modulators, so there are no cycles. Control rate is the 64-frame block
+(~690 Hz), no audio-rate modulation.
+
+**Visuals.** The DSP half writes a fixed `[f32; 64]` snapshot per block
+(latest value wins; events are counters, never queues). The view half draws
+from params + that snapshot onto a character-grid canvas, may animate on its
+own clock, and can't touch audio. Host draws the four strip columns.
+
+**Real-time and lifecycle.** `create` may allocate; `process` never does, no
+locks, no syscalls, no logging. All state is plain data, rebuildable from
+params + preset. Randomness comes from a per-track seed (replays are exact).
+Swaps build the new module off-thread, crossfade ~20 ms, and send the old one
+back to be dropped off-thread.
+
+**Protocol.** Control → engine: `SetParam`, `Note`, `Action`, `SetScale`,
+`SetTempo`, `SetMod`, `Swap` over one `rtrb` ring. Engine → control:
+`Retired`, counters, and one latest-value telemetry cell per module.
+
+## Where the fit test bent the contract (details in [Fit test](#fit-test))
+
+1. **Cyclic and many-option stepped params can't be absolute strips.** A
+   cyclic strip's two ends are the same value; Plaits' 16 models don't fit in
+   31 mm. Rule: cyclic and stepped-with-more-than-8-choices use *relative*
+   strip motion (one haptic click per step for stepped). Pure surface rule.
+2. **Drum kits need a pad layout, not an isomorphic grid** (the grid repeats
+   notes). Instruments declare `KeyLayout::Pads{cols,rows}`; the key becomes
+   `degree = pad index`.
+3. **Chord mode wants modifiers** (7th/sus/inversion) but shift is the
+   settings layer. `NoteOn` carries `mods` (ctrl/opt only); see Challenge 1.
+4. **Plaits** opts out of the host envelope (`EnvPolicy::Own`, 1 voice) and
+   has a 24-frame internal block, so `process` must accept *any* length 1..=64.
+5. **Delay time can't be "free or synced"**: no param may change another's
+   mapping. Split: `TIME` (stepped divisions) + `FINE` (bipolar nudge).
+6. **Chains fan out notes** (chord → arp): ids are derived (`id.child(i)`), so
+   no allocator is needed.
+7. **The tombola is random and free-running**: contract gains a per-track seed
+   and the rule "no wall clock, no hidden randomness".
+8. **Per-voice state is per-voice**: the lab synth's shared vibrato LFO becomes
+   one LFO per voice (voices get an `index` to write telemetry safely).
+
+## Top questions for Ed (full list [at the end](#open-questions))
+
+1. **Shift** is both "settings page layer" and a note modifier for chords.
+   Recommend: shift = settings only; ctrl/opt = note modifiers.
+2. **Two sequencer slots per track**, not one (chord → arp needs two).
+3. **Page navigation keys**: recommend ←/→ (and shift+←/→ for the host pages).
+4. **Many-choice and cyclic params use relative strip motion** (see bend 1). OK?
+5. **Is a decay/release param on page 2 acceptable?** The lab synth's DECAY was
+   the most-played strip; with the host envelope it moves to the ENV page.
+   Recommend: yes, ENV is always the page right after the engine page(s).
+
+---
+
+# 1. Vocabulary
+
+- **Module**: a loadable unit of one kind (`ModuleDesc` + a `create` fn).
+- **Track**: the fixed chain above. Slots: up to 2 sequencers, 1 instrument,
+  1 colour fx, 1 space fx, up to 3 modulators. Master adds 1 glue fx.
+- **Note**: an event pair On/Off sharing a `NoteId`. **Voice**: one running
+  copy of an instrument's DSP playing one note.
+- **Base value**: the param value set by strip/motion/preset. **Effective
+  value**: base + modulation, what DSP and view see.
+- **Sub-block**: the unit of processing, ≤ `MAX_BLOCK` = 64 frames. The host
+  splits the callback buffer at every note/action timestamp, so the module
+  sees events at frame 0 of a sub-block for voices, or with an `offset` for
+  sequencers/raw (same sample-accurate scheme as `lab-audio/engine.rs`).
+- **DSP half / view half**: the same module crate exports both; they only
+  share the telemetry snapshot and param values.
+
+# 2. Kinds
+
+All four are in `crates/oqo-module/src/module.rs`. Signatures abridged:
+
+```rust
+pub trait Sequencer: Send {                      // notes → notes
+    fn process(&mut self, ctx: &ProcessCtx, params: &ParamBlock, notes: &[NoteEvent],
+               actions: &[ActionEvent], out: &mut EventSink, tel: &mut Telemetry);
+    fn reset(&mut self);
+}
+pub trait Voice: Send {                          // one voice of a host-voiced instrument
+    fn start(&mut self, note: &VoiceStart, ctx: &VoiceCtx);
+    fn process(&mut self, ctx: &VoiceCtx /* incl. params, pitch, env */, out: &mut Stereo,
+               tel: &mut Telemetry) -> VoiceStatus;
+    fn reset(&mut self);
+}
+pub trait RawInstrument: Send {                  // drum kits, samplers
+    fn process(&mut self, ctx, params, notes: &[NoteEvent], actions, out: &mut Stereo, tel);
+    fn reset(&mut self);
+}
+pub trait Effect: Send {                         // audio → audio, in place
+    fn process(&mut self, ctx, params, actions, io: &mut Stereo, tel);
+    fn reset(&mut self);
+}
+pub trait Modulator: Send {                      // → one control value per sub-block
+    fn process(&mut self, ctx, params, notes, sidechain: Option<&Stereo>, actions, tel) -> f32;
+    fn reset(&mut self);
+}
+pub trait View { fn draw(&mut self, ctx: &ViewCtx, canvas: &mut dyn Canvas); }
+```
+
+`create(&InitCtx) -> ModuleInstance` builds the DSP half (allocation allowed;
+`InitCtx` has sample rate and seed). A `ModuleEntry { desc, create }` is the
+registry item; M2's `just new-module` generates one.
+
+Kind-specific descriptor data lives in `Kind`: `Voiced{VoiceSpec, KeyLayout}`,
+`Raw{KeyLayout}`, `Effect{EffectSlot}`, `Modulator{Polarity, sidechain}`.
+`EffectSlot` (colour / space / glue) is a property of the effect, so the
+picker only offers a delay for the space slot. Audio is **stereo planar `f32`**
+(two slices); mono sources write both channels.
+
+# 3. Params
+
+## 3.1 Descriptor
+
+```rust
+pub struct ParamDesc {
+    id: &'static str,       // stable; presets, projects, motion lanes key on it
+    name: &'static str,     // ≤ 7 chars, the strip label
+    kind: ParamKind,        // Continuous{min,max,curve} | Bipolar{range,curve}
+                            // | Cyclic{period} | Stepped{labels}
+    unit: Unit,             // display only: Hz, Seconds, Semitones, Cents, Db, Percent, Ratio, Beats
+    default: f32,           // in PLAIN units (what the author thinks in)
+    smoothing: Smoothing,   // Ms(5.0) default; Snap for stepped
+    modulatable: bool,      // true except stepped
+}
+```
+Curves: `Linear`, `Exp` (equal travel = equal ratio; cutoff, rate), `Pow(k)`
+(resolution at the low end; drive, vibrato). Const constructors
+(`ParamDesc::continuous(...)`) make declarations one line each. `Unit` and the
+labels give the screen its text with no per-module formatting code (and nothing
+in the descriptor is a function pointer, so it stays serialisable and
+WASM-friendly). Extra `Unit`s can be added later (`#[non_exhaustive]`).
+
+Param ids are unique per module, names ≤ 7 chars, every param on exactly one
+page, defaults in range: `ModuleDesc::validate()` checks all of it and M2's
+harness runs it for every module.
+
+## 3.2 The four types and what each means to host and surface
+
+| type | normalised | module sees | strip behaviour | modulation | motion record |
+|---|---|---|---|---|---|
+| continuous | `0..1` | plain (curve applied) | absolute | clamp | stream |
+| bipolar | `0.5` = 0, centre detent | `-range..range` | absolute, centre haptic | clamp | stream |
+| cyclic | `[0,1)` wraps | `[0, period)` | **relative** (no ends); smoothing takes the short way round | wraps | stream |
+| stepped | `i/(n-1)` | the index as `f32` (`ParamBlock::index`) | absolute with `n ≤ 8` zones, **relative** one-click-per-step above that | off by default | events |
+
+This keeps the standard surface (four absolute strips) while not locking out
+twist, scroll or XY later: the surface only ever *writes normalised base
+values*; which gesture does it is a host-side layer (`PageDesc` can later get
+a `surface` hint, `#[non_exhaustive]`, without touching the DSP contract).
+
+## 3.3 The pipeline (per param, per sub-block, all host-side)
+
+```
+base (norm)  ──smooth (one-pole, on BASE only)──┐
+modulators: Σ depth × m, m ∈ [-1,1] or [0,1] ──┴─▶ add ─▶ clamp (cyclic: wrap) ─▶ map to plain ─▶ Ramp{from: previous sub-block, to}
+```
+- Smoothing applies to the base only, so strip jumps (absolute strips jump)
+  are smoothed while a modulator isn't blurred. Modulators are evaluated once
+  per sub-block; the `Ramp` removes the stair-steps.
+- Depth is in normalised units: depth 1.0 = the modulator can sweep the whole
+  strip travel; a bipolar LFO at depth 0.25 swings ±¼ of the range around base.
+- The module gets `ParamBlock { values: &[Ramp] }`: `get(i)` = end value,
+  `ramp(i)` for per-sample interpolation, `index(i)` for stepped.
+- **No param may depend on another param's value** (mapping, range or labels).
+  Authors decompose instead (see the delay).
+- Params the module doesn't declare don't exist; the host's own params (ENV,
+  SETTINGS) are an identical `ParamDesc` list under `Slot::Host`, so they are
+  recordable, modulatable and preset-able by the same code.
+
+## 3.4 Presets
+
+`PresetDesc { name, values: &[(param id, plain)] }`: unlisted params take
+defaults. Factory presets are static; user presets are the same shape in the
+project document. Loading = a batch of `SetParam` (so it smooths, no click).
+Non-param state (step patterns, chop points) is **not** in v1: see open
+question 8.
+
+# 4. Pages, strips, the action
+
+- A page = a title and 1..4 param indices (`PageDesc`). Each param is on
+  exactly one page. A module has ≤ 3 engine pages: more than 12 params is
+  "two modules".
+- Page order for a voiced instrument: **engine page(s) → ENV (A D S R) →**
+  (shift layer) **SETTINGS**. The track also has a **MOD** page: strips 1–3 are
+  the *depths* of modulator slots 1–3 (bipolar), strip 4 unused for now.
+  The target of each modulator is assigned by gesture (M5).
+- Host SETTINGS: `MODE` (poly / mono / legato), `VOICES` (1..max),
+  `GLIDE` (0..2 s), `BEND` (±1/2/7/12 st). Under `EnvPolicy::Own` there's no
+  ENV page and no VOICES; raw instruments have neither page.
+- Shift here is a layer of technical settings, not performance: no hidden
+  *performance* layers, as decided.
+- **One action** per module (`ActionDesc{name}`): the trackpad click. Delivered
+  as `ActionEvent{offset, Press|Release}`, so "tap/re-roll" ignores Release and
+  "hold to freeze" uses both. A per-strip "encoder press" can be added later as
+  a new field on the event (events are `#[non_exhaustive]`-friendly structs).
+  Actions are not params: they are not smoothed or modulated, and Phase 3 will
+  need to decide whether the looper records them (they are events with a time).
+
+# 5. Notes
+
+```rust
+NoteMsg::On { id: NoteId, degree: i16, chroma: i8, velocity: f32, mods: Mods }
+NoteMsg::Off { id }     NoteMsg::Bend { semitones }       // #[non_exhaustive]
+NoteEvent { offset: u32 /* frame in the sub-block */, msg }
+```
+- **Degree** is relative to the scale's base note, negative allowed; **chroma**
+  is a semitone offset *after* scale lookup (accidentals, chromatic mode).
+- **Scale** = `{ base: u8 (MIDI), mask: u16 (pitch-class set) }`, `Copy`, sent
+  as one command. `Scale::resolve(degree, chroma) -> f32` (fractional MIDI).
+  A 7-note scale has 7 degrees per octave, a pentatonic 5; chromatic is just
+  the 12-note scale. Tested in `oqo-module`.
+- **Where resolution happens**: just before voices. Sequencers work in degrees
+  (so a chord is `d, d+2, d+4` in any scale and "transpose" is `d+k`).
+  `Voice`s get a resolved fractional pitch (ramped, with glide and bend).
+  `RawInstrument`s get the `NoteEvent` (degree, chroma) and read
+  `ctx.scale.resolve` if they want pitch.
+- **Keyboard layer** (host, `Session`): key → `NoteOn` using the instrument's
+  `KeyLayout`: `Isomorphic` (key right = +1 degree, row up = +3 degrees, i.e.
+  a fourth in a 7-note scale) or `Pads{cols,rows}` (key N → degree N, no
+  holes). Octave shift is a keyboard-layer matter, not a module one.
+- **`NoteId`** (u64) is allocated by the source (keyboard counter, sequencer).
+  A sequencer that fans out derives ids with `id.child(i)` (`id << 4 | i`), so
+  chord → arp needs no allocator and stays deterministic. Rule: a sequencer
+  emits exactly one `Off` for every `On` it emitted, including when its input
+  `Off` arrives or when it is `reset`/swapped (the host also tracks sounding ids
+  per source and force-releases on swap).
+- **How a sequencer sees notes**: its input slice is the events from upstream
+  (keys or the previous sequencer) for this sub-block, in order; its output
+  goes to the next slot or to the instrument. Output goes into a fixed-capacity
+  `EventSink`; overflow drops and counts (reported via `Reply::Dropped`).
+  Free-running generators ignore the input.
+- **Chaining** = composition; there is nothing to configure. Order matters and
+  is the slot order. Fixed 2 sequencer slots per track (open question 2).
+- `mods` carries ctrl/opt held at key-down (not shift; see Challenge 1).
+
+# 6. Voices
+
+Applies to `Kind::Voiced`. The author writes one `Voice`; `create` returns
+`max_voices` of them in a `Vec<Box<dyn Voice>>` (allocated up front).
+
+- **Allocation**: reuse the voice with the same `NoteId`, else a free voice,
+  else steal: quietest voice in release, else oldest. Count limit =
+  `VOICES` setting.
+- **Host envelope** (`EnvPolicy::Host`, default): per-voice ADSR, run by the
+  host, params on the ENV page. The host multiplies the voice's output by it
+  and passes it as `ctx.env: Ramp` too, so a voice can use it for a filter
+  sweep (`ENV` amount param in the saw synth). A voice is freed when its
+  release has ended. Velocity is passed to the voice, the module decides what
+  it does (amp, brightness).
+- **Mono / legato / glide**: host policy. Mono = one voice, last-note priority
+  from a note stack; retrigger every new note. Legato = same but a note
+  played while another is held does *not* retrigger: `VoiceStart.retrigger =
+  false`, the pitch glides. `GLIDE` is a one-pole in semitone space; the voice
+  receives the result as `ctx.pitch: Ramp` (fractional MIDI incl. bend).
+- **Opt-out of the envelope** (`EnvPolicy::Own`): no host ADSR, no ENV page,
+  `ctx.env` = 1; the voice reports `VoiceStatus::Done` when silent. For Plaits
+  (LPG), or a pluck.
+- **Raw interface** (`Kind::Raw`): the module gets `NoteEvent`s and does its own
+  everything; no voice stack, envelope page or SETTINGS page. Drum kits,
+  samplers, slicers.
+- **Per-voice modulation (later)**: voices already get `ctx.index`, and
+  `VoiceCtx.params` is a `ParamBlock` that today is the same for every voice;
+  per-voice mod would pass a different block per voice, with modulators publishing `ControlOut::PerVoice`
+  keyed by `NoteId` (the same idea as CLAP's per-note modulation). Nothing in
+  the module trait changes.
+
+# 7. Modulation
+
+- `Kind::Modulator{polarity, sidechain}` produces one `f32` per sub-block
+  (`-1..1` or `0..1`).
+- Up to **3 modulator slots per track**, each with **one target** (any
+  modulatable param of the track's sequencers, instrument, host params or
+  effects, but **not another modulator's params**: this makes cycles
+  impossible by construction) and a **depth** (host setting `-1..1`, not
+  modulatable or recordable).
+- Modulators may receive the track's note events (key-sync, envelope
+  generators) and an optional **sidechain**: the stereo output of another
+  track's *previous* sub-block (one block of latency, ~1.4 ms, so track order
+  and feedback never matter).
+- A modulator's own params are ordinary base-value params: motion-recordable
+  (record the LFO's RATE for the wobble), not modulatable.
+- The host evaluates order per sub-block: modulators → sequencers →
+  instrument → colour → space.
+- Target assignment UX is the M5 prototype; the contract only needs
+  `SetMod{track, slot, target: Option<ParamAddr>, depth}`.
+- Control rate is the sub-block (≤ 64 frames, up to 689 Hz); no audio-rate
+  modulation (FM is an instrument's job).
+
+# 8. Telemetry and the view half
+
+```rust
+pub struct Telemetry { pub words: [f32; 64] }   // 256 bytes
+```
+- The DSP half fills it once per `process`. The host publishes the latest
+  snapshot of every module to a per-slot cell (triple buffer or seqlock;
+  never a queue). The view reads the newest value every frame, so a slow UI
+  never back-pressures audio and a dropped frame loses nothing.
+- **Events are counters**, not queue items: `hits += 1` per ball bounce; the
+  view compares with what it saw last frame (counters wrap at 2^24, compare
+  with `!=`). Peak/level values are max-since-last-publish.
+- Voiced instruments: voices share one struct and write their own slice by
+  `ctx.index`. The host additionally publishes **generic telemetry** per track
+  (held notes, voice table of pitch/env, output meters, transport beat), so modules
+  needn't duplicate it.
+- `ModuleDesc.telemetry` names the words in use (docs + a debug view). 64 words
+  is enough for everything in the fit test (tombola 8 balls × xy + extras =
+  ~22, drum kit 16 pads × 2 = 32, scope of 32).
+- **View** (`trait View`, same crate): `draw(&mut self, &ViewCtx, &mut dyn Canvas)`
+  draws the module's *stage*; the host draws the four strip columns in the
+  same screen regions as the trackpad zones. `ViewCtx` = effective plain
+  param values (the same numbers the DSP got), the telemetry snapshot, a
+  view clock `time`/`dt`. `Canvas` = size, `text(col,row,&str,level)`,
+  `dot(x,y,level)` (braille sub-cell, 2×4 per cell); one colour per mode, so
+  everything is intensity (matches `lab-gfxscene`, which only supports one
+  colour per mode).
+- **May**: keep its own state (history rings, particle positions), animate and
+  interpolate between telemetry frames on its own clock, draw as much as it
+  likes within its area. **May not**: write params, send commands, read audio,
+  block, depend on frame rate for anything audible. Headless: render a frame
+  → PNG, deterministic given (params, telemetry, time).
+
+# 9. Lifecycle and real-time rules
+
+| phase | thread | rules |
+|---|---|---|
+| `create(&InitCtx)` | control | may allocate/load assets; must not start threads or keep handles. Everything `process` needs is allocated here (delay lines at max time, voices, RNG seeded from `InitCtx.seed`). |
+| `process` / `Voice::process` | audio | **no allocation, no locks, no syscalls, no logging, no panics, no unbounded loops.** `assert_no_alloc` in the engine; rtsan once it exists. FTZ/DAZ set by the host on the audio thread (denormals). |
+| `reset` | audio | clear state, no allocation; used on transport stop and swap. |
+| drop | control | modules are never dropped on the audio thread (`Reply::Retired`). |
+
+Further rules, each checkable by the M2 harness:
+- **Plain-data state.** No pointers out, no globals, no thread-locals, no wall
+  clock, no hidden randomness: all RNG state lives in the module, seeded from
+  `InitCtx.seed`. Same inputs ⇒ same output, so replays are exact.
+- **Rebuildable**: state can always be reconstructed from params + preset
+  (+ held notes). That is what makes swaps and hot reload possible.
+- **Chunk independence**: output must not depend on how the host splits the
+  buffer into sub-blocks (≤ tolerance: bit-exact for synthesis, -90 dB for
+  anything with internal blocking, like Plaits' 24 frames). `process` accepts
+  any `frames` in `1..=64`; the module carries any remainder itself.
+- **Bounded cost**: harness measures p99 CPU per block against a budget.
+- **Output sanity**: finite, within ±8, not stuck at DC.
+
+**Swaps.** (`Command::Swap`) The control side builds the new instance
+(`create`), sets its params from the host's current values (the host holds
+them, so there's no "restore"), and sends it. The engine runs old and new
+in parallel for ~20 ms with a linear crossfade (2× cost briefly), then returns
+the old via `Reply::Retired`. Carried across a swap: **params + held notes**
+(the host replays `NoteOn` for held ids into the new instrument/sequencer).
+Sequencer swaps don't crossfade; the host force-releases the notes that the old
+one still has sounding downstream. Modulator swaps lerp the control value.
+Same machinery serves hot reload (Phase 4); rollback = keep the old instance
+(open question 9 on effect tails).
+
+# 10. Engine ⇄ control protocol
+
+One `rtrb` ring each way in one process now; splitting processes later is a
+transport change. Types in `crates/oqo-module/src/proto.rs`.
+
+```rust
+enum Slot { Sequencer(u8), Instrument, Colour, Space, Modulator(u8), Host, Master }
+struct ParamAddr { track: u8, slot: Slot, param: u16 }
+
+// control → engine; `at` is a host-clock sample index, None = next sub-block
+enum Command {
+    SetParam { addr, norm, at }, Note { track, msg, at }, Action { track, slot, phase, at },
+    SetScale(Scale), SetTempo { bpm },
+    SetMod { track, slot, target: Option<ParamAddr>, depth },
+    Swap { track, slot, module: ModuleInstance, params_norm: Vec<f32> },   // pointer handoff, not copied
+}
+// engine → control
+enum Reply { Retired(ModuleInstance), Dropped { events, commands } }
+// + per-slot latest-value cells: Telemetry, effective param values, host telemetry
+```
+
+- **`Session` stays a pure function of the input log**, as in `lab-gesture`:
+  `feed(InputEvent) → Command*`. Key → `Note` (layout + scale-lock live here),
+  touch → `SetParam`, click → `Action`. Record/replay needs no new log type;
+  replay → WAV + PNG is the same offline engine. The commands, not the raw
+  events, are what the engine sees.
+- **Timing**: `Note`/`Action` are placed on the exact sample (sub-block split);
+  `SetParam` applies at the start of the sub-block it falls in (≤1.45 ms).
+- All commands but `Swap` are `Copy`-able plain data; `Swap` is the one place
+  an owning pointer crosses, and the old module comes back, never freed on the
+  audio thread.
+- Master transport: `SetTempo` plus play/stop; `Transport` handed to every
+  module is `{sample_pos, beat, tempo_bpm, playing, beats_per_bar}`.
+
+# 11. Hosting forward-compat
+
+Hosting (dylib vs WASM vs Faust) is Phase 4, but nothing in the contract rules
+WASM out: all call arguments are slices and `Copy` structs, descriptors are
+static data without function pointers, state is plain data, and there is no
+shared mutable memory between modules and host. A WASM host would implement
+`Sequencer`/`Voice`/... as thin trampolines over the same fixed structs. The
+traits are Rust-first because M1–M2 must be fast to write; the data layout is
+what we freeze.
+
+# 12. Prior art and what was borrowed
+
+- **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless
+  param names and a whimsical view per module; one modulation per instrument;
+  the tombola. We borrow N = 4, one action, view-per-module, and make the
+  limits structural (≤3 engine pages).
+- **CLAP**: params have stable ids and flags `STEPPED`, `PERIODIC` (our
+  *cyclic*), `MODULATABLE`; events carry sample offsets and note ids; modulation
+  is separate from the base value, with per-note modulation addressed by note
+  id (our future per-voice slot). We borrow all of those shapes.
+- **nih-plug**: ranges with skew (our `Curve`), host-side `Smoother` on the
+  param, normalised ↔ plain conversion, polyphonic modulation via voice id.
+  Smoothing owned by the host is its lesson; we also hand modules a `Ramp`.
+- **Mutable Instruments Plaits**: `Patch`/`Modulations` split (base vs
+  modulation, with attenuverters that our host-side depth replaces),
+  `trigger`/`level` gate semantics, fixed internal block size (24), engine
+  with `out` + `aux`, no heap after init (a `BufferAllocator` at init: fits
+  our init-vs-process rule exactly).
+  **Marbles**: random generators with a *déjà-vu* loop: determinism from a seed
+  is a feature (our per-track seed).
+- **VCV Rack**: module = DSP `process` + a separate widget; params are one
+  float with min/max/default and display unit; polyphonic cables. We borrow
+  the DSP/view split; we reject per-sample `process` (CPU) and its JSON state
+  blobs for v1 (open question 8).
+
+# 13. Fit test
+
+Eight modules are declared as real `ModuleDesc`s in
+[`crates/oqo-module/tests/fit.rs`](../crates/oqo-module/tests/fit.rs) and
+validated (≤7 char names, page rules, defaults in range, unique ids); chord
+mode and the arp are also *implemented* against the `Sequencer` trait and run
+as a chain over 2 s of blocks (balanced Offs, no dropped events, cycling
+0,2,4 degrees). The other six are declarations plus the reasoning below.
+Friction items are tagged **[F1…]** and collected in §14.
+
+## 13.1 Gesture-lab synth ("SAW", host voices)
+- **Params**: CUTOFF (cont, exp 90–13k Hz), RES (cont, exp, Q), ENV (cont,
+  filter-env amount in octaves, *new*), DRIVE (cont, pow2, ×), DETUNE (cont,
+  cents), VIBRATO (cont, pow2, cents). **Pages**: FILTER [CUTOFF RES ENV
+  DRIVE], OSC [DETUNE VIBRATO]; then the host's ENV and SETTINGS. **Action**: none.
+- **Telemetry**: voice count, effective cutoff and res (3 words) + per-voice
+  amp via `ctx.index`. **View**: a magnitude curve of the filter in braille
+  (cutoff/res are drawn from the params, so it moves with modulation), a dot
+  per sounding voice at its pitch, size = envelope.
+- **Friction**: [F8] vibrato LFO was shared across voices, now per-voice;
+  [F9] the lab's single DECAY drove amp + filter sweep, now amp is the host
+  ADSR and the sweep uses `ctx.env`, so *decay moves to page ENV* (question 5);
+  smoothing (5 ms) and coefficient refresh (every 16 samples) become host
+  smoothing and a per-sub-block refresh. Everything else maps 1:1. The existing
+  `Engine` (sample-accurate split) becomes the host's sub-block splitter.
+
+## 13.2 Plaits (one engine set, ported from MIT C++ or FFI)
+- **Params**: HARM, TIMBRE, MORPH (cont 0–1), MODEL (stepped, 16 labels: the
+  16 engines), DECAY and COLOUR (LPG, cont), TUNE (bipolar ±12 st), AUX (cont,
+  main/aux mix). Plaits' three "attenuverters" (FM, TIMBRE MOD, MORPH MOD)
+  are replaced by the host modulation depth. **Pages**: MACRO [HARM TIMBRE
+  MORPH MODEL], LPG [DECAY COLOUR TUNE AUX]. SETTINGS only (no ENV page): glide,
+  mode, bend. **Kind**: `Voiced`, `max_voices 1`, `EnvPolicy::Own`.
+- **Telemetry**: model, trigger counter, 32-sample scope of the output.
+  **View**: the engine's name as big letters, scope in braille, HARM/TIMBRE/MORPH
+  as a moving point (like the module's front panel).
+- **Friction**: [F1] MODEL has 16 choices (stepped; strip scrolls relatively);
+  [F4] own envelope ⇒ `EnvPolicy::Own`, gate/velocity pass through as
+  trigger/level; Plaits renders in 24-frame blocks, so chunk independence
+  needs the adapter to carry a remainder (`process` is called with any 1..=64);
+  it is monophonic so polyphony = 1 (can raise `max_voices` later at N× CPU);
+  its aux output becomes an AUX mix param since our bus is just stereo; MODEL
+  changes are internally glitchy: non-modulatable (stepped default).
+  `trigger`'s three states (rising/high/unpatched) map to `VoiceStart.retrigger`
+  and `ctx.gate`.
+
+## 13.3 Drum kit (raw interface)
+- **Kind**: `Raw{ KeyLayout::Pads{4,4} }`: 16 pads, key → pad index.
+  **Params**: KIT (stepped: 808/909/lofi/acoustic), PITCH (bipolar ±12 st), DECAY
+  (cont exp ×0.4–2.5), TONE (bipolar, filter), CRUSH, HUMAN (velocity/timing
+  jitter, uses the seeded RNG). **Pages**: KIT [KIT PITCH DECAY TONE], DIRT [CRUSH
+  HUMAN]. No ENV/SETTINGS page. **Action**: none (could be "roll").
+- **Telemetry**: per-pad hit counter ×16 + per-pad level ×16 = 32 words.
+  **View**: 4×4 pad grid in the same layout as the keys, a pad flashes on its
+  counter change and decays by view time.
+- **Friction**: [F2] the isomorphic grid repeats degrees (rows overlap), wrong
+  for pads ⇒ `KeyLayout::Pads`. Sequenced into a kit, degree *is* the pad
+  (`rem_euclid(16)`), scale-lock does not leave holes. The params are
+  kit-wide: per-pad tuning would be a hidden "selected pad" mode, so rejected
+  (a per-pad kit editor is a later module). Choke groups (closed hat chokes
+  open) are internal. Raw `Off` is mostly ignored (one-shots); gate mode is the
+  kit's own business. Samplers load assets in `create`; a sample set is chosen
+  by a stepped param (KIT), so no state beyond params.
+
+## 13.4 Arpeggiator (sequencer; implemented in `tests/fit.rs`)
+- **Params**: RATE (stepped 1/4…1/32 incl. triplets), PATTERN (stepped: up, down,
+  updn, converge, random, played), GATE (cont %), OCTS (stepped 1–4), SWING
+  (bipolar), PROB (cont), ACCENT (cont). **Pages**: ARP [RATE PATTERN GATE OCTS],
+  FEEL [SWING PROB ACCENT]. **Action**: LATCH (click toggles hold).
+- **Telemetry**: step index, held count, latch state, step counter (event).
+  **View**: held notes on a ring, the playhead dot steps round, latch lights an
+  outline.
+- **Friction**: [F14] the arp needs the transport (`beat`, tempo) and owns
+  notes that outlive the sub-block, so it keeps a pending Off in its own state
+  and emits it in the right later block (done in the test); with start-time
+  policy "next step boundary on the global grid", never "when I pressed". LATCH
+  needs Press only. Random uses the seed [F7]. When its input chord changes
+  mid-step it just rebuilds the held set (no ids leak).
+
+## 13.5 Chord mode (sequencer; implemented, chained into the arp)
+- **Params**: SIZE (stepped dyad/triad/7th/9th), SUS (off/sus2/sus4), INV
+  (root/1st/2nd/3rd), SPREAD (cont, open voicing), STRUM (cont ms, delay between
+  notes). **Pages**: CHORD [SIZE SUS INV SPREAD], PLAY [STRUM]. **Action**: none.
+- **Telemetry**: root degree, note count, up to 8 degrees, chord-name index.
+  **View**: the circle-of-fifths / organ-stops idea from the OP-1 post, with
+  the current chord lit; later also names a chord you played yourself.
+- **Friction**: [F6] one key → N notes needs child ids and Off fan-in
+  (`NoteId::child`, a 8-entry held table, done in the test); stacking in degree
+  space is the big win (works in any scale incl. pentatonic) but `+2` degrees
+  is not always a third there, so named chord qualities are only right in 7-note
+  scales (view should say so); [F3] "modifiers add 7th/sus/inversion" needs the
+  modifier state: `NoteOn.mods` carries ctrl/opt (Challenge 1); the strips set
+  the persistent version, the modifier is a momentary override. Strum is a
+  sample-offset trick (offsets up to 80 ms) and must therefore cross blocks like
+  the arp (pending-event ring in module state).
+
+## 13.6 Delay (effect, space slot)
+- **Params**: TIME (stepped divisions 1/32 … 1 bar, dotted), FINE (bipolar ±50%
+  of the time), FEEDBK (cont, ≤95%), MIX (cont), TONE (bipolar: dark↔bright in
+  the loop), SPREAD (bipolar: ping-pong width). **Pages**: ECHO [TIME FINE FEEDBK
+  MIX], COLOUR [TONE SPREAD]. **Action**: FREEZE (hold: input off, feedback 100%).
+- **Telemetry**: time in ms, feedback, input level, 32-tap envelope of the delay
+  line. **View**: echoes drawn as dots marching left→right, brightness decays
+  with feedback, spacing = time.
+- **Friction**: [F5] Ed's wishlist wants a beat-matched time. A single TIME
+  param that is free *or* synced is "mapping depends on another param",
+  banned, so: TIME (stepped, synced) + FINE (bipolar continuous), where
+  modulating FINE gives tape-wobble. A fully free time (slap-back at 63 ms) is
+  not a division, so a free-time delay is a *second module* or a TIME label
+  "FREE" (a question); delay-line memory is sized at `create` for max time at
+  the lowest tempo (a bar at 40 bpm = 6 s, ~2 MB stereo); a time change
+  crossfades between two taps (module's business, no click). Tails across a swap
+  are cut by the 20 ms crossfade (open question 9).
+
+## 13.7 LFO (modulator)
+- **Kind**: `Modulator{Bipolar, sidechain: false}`. **Params**: RATE (cont exp
+  0.05–20 Hz), SHAPE (stepped: sin/tri/saw/sqr/rnd), SKEW (bipolar), PHASE
+  (**cyclic**, 0–360°), SYNC (stepped: free, 4 bar … 1/8). **Pages**: WAVE [RATE
+  SHAPE SKEW PHASE], SYNC [SYNC]. **Action**: RETRIG (phase reset on click).
+- **Telemetry**: current value, phase. **View**: a scrolling trace of the
+  value (the view keeps its own history ring: only the latest value is
+  published), plus the target name from the host. Needs no extra DSP data.
+- **Friction**: [F10] the cyclic PHASE param is the only natural cyclic
+  param: it's relative on the strip; [F11] RATE and SYNC are the same
+  "free vs synced" split as the delay: here SYNC is its own stepped param
+  and RATE is ignored while SYNC ≠ FREE (this is *documentation*, not a
+  dependency: RATE's mapping doesn't change, it just doesn't matter);
+  key-sync needs the note events (so modulators receive them); output at 689 Hz
+  control rate is fine to 20 Hz (S&H steps get a 1-block ramp from the host);
+  because the LFO is a block-rate float, the shaper has to be evaluated at the
+  end of the sub-block, and the phase continues across sub-blocks by `frames`.
+  The envelope follower (the sidechain case) is the same trait with
+  `sidechain: true` and no new concept; its source selector would be a stepped
+  param with **dynamic labels** (track names), which the descriptor can't do:
+  see open question 11.
+
+## 13.8 Tombola (sequencer, free-running)
+- **Params**: SPIN (bipolar, drum rotation speed/direction), GRAVITY (cont),
+  BOUNCE (cont, restitution), BALLS (stepped 1–8), GRAVDIR (**cyclic**, gravity
+  angle), GATE (cont exp, note length), QUANT (stepped off/1/16/1/8/1/4), HOLD
+  (stepped off/on: keep the note pool after release). **Pages**: DRUM [SPIN
+  GRAVITY BOUNCE BALLS], PHYS [GRAVDIR GATE QUANT HOLD]. **Action**: SHAKE (kick
+  every ball with a random impulse).
+- **Behaviour**: input notes (held keys, or a chord/arp upstream) are the pool;
+  each ball is assigned a pool note; every wall hit emits On (velocity from
+  impact speed) and a scheduled Off. No pool, no notes.
+- **Telemetry**: drum angle, hit counter, last-hit wall, ball x,y ×8 = ~22
+  words. **View**: a rotating circle in braille, balls as dots, a flash on the
+  wall where the hit counter changed; positions are interpolated between
+  telemetry frames on the view clock, which is the main reason the view has its
+  own time.
+- **Friction**: [F7] random and free-running: needs `InitCtx.seed` and the
+  "no hidden randomness" rule so replays and renders match; it ignores its
+  input events as triggers, only as pool changes (so the input slice is not
+  "what to transform"); may emit many events per sub-block (capacity: 16 in
+  the sink; extra hits are dropped and counted, a physical behaviour in a fast
+  roll); QUANT delays a hit to the next grid tick (≤ 1/4 beat of latency) and
+  therefore also holds pending events across blocks. [F10] GRAVDIR is cyclic.
+  Physics time is wall time (samples), not tempo, unless QUANT is on.
+
+# 14. Where the contract bent (and the fix)
+
+| # | Friction | Found in | Resolution |
+|---|---|---|---|
+| F1 | Stepped with many choices doesn't fit an absolute strip | Plaits MODEL | Surface rule: stepped with n > 8 uses relative motion, one haptic click per step (this is where a click per step *is* the right feel). Descriptor unchanged. |
+| F2 | Isomorphic grid duplicates notes: wrong for pads | Drum kit | `KeyLayout::Isomorphic \| Pads{cols,rows}` on instrument kinds; key → `degree = pad`. |
+| F3 | Chord modifiers vs shift as the settings layer | Chord | `NoteOn.mods` (ctrl, opt). Challenge 1. |
+| F4 | Engine with own envelope, fixed internal block | Plaits | `EnvPolicy::Own`; `process` takes any 1..=64 frames and carries its remainder; chunk-independence test with tolerance. |
+| F5 | Time is "free or synced" | Delay | No inter-param dependencies; TIME + FINE decomposition. |
+| F6 | One note → many, many → one | Chord → arp | `NoteId::child`, Off fan-in held-table in the module, host force-releases sounding ids on swap. |
+| F7 | Randomness and free-running generation | Tombola, arp random, kit HUMAN | `InitCtx.seed`; no wall clock/hidden RNG; sequencer input need not be "transformed". |
+| F8 | Cross-voice shared state | Lab synth | Not supported; per-voice instead. A shared `process` hook is deliberately not added. |
+| F9 | The most-played param (decay) leaves the engine page | Lab synth | Accept; ENV is always the page after the engine pages. Question 5. |
+| F10 | Cyclic has no ends | LFO PHASE, tombola GRAVDIR | Surface rule: cyclic uses relative motion. |
+| F11 | Some params only matter when another is set | LFO RATE/SYNC | Allowed as documentation; mapping of one never depends on another. |
+| F12 | Many voices write one telemetry struct | Lab synth, Plaits | `VoiceCtx.index`; host also publishes generic per-track telemetry. |
+| F13 | Events across blocks | Arp, chord strum, tombola quant | Modules keep their own pending-event state (in the plain-data state); the sink is per sub-block only. |
+| F14 | Sequencers need the clock | Arp, tombola, LFO sync | `ProcessCtx.transport` (`beat`, tempo, playing). |
+
+Nothing needed a new *kind*; two things (F1, F10) are strip-surface rules
+rather than contract changes; F2 and F3 are additions to the note path.
+
+# Challenges
+
+Points where the brainstorm's decisions look wrong or incomplete (nothing was
+changed silently; the crate follows the recommendation in brackets):
+
+1. **Shift cannot be both "settings layer" and a note modifier.** The roadmap
+   uses shift for the technical-settings layer and also lists "modifiers (shift
+   / ctrl / opt) add 7th / sus / inversion" for chord mode. Both are
+   "shift held while the other hand is doing something". [Shift = settings page
+   layer only; note modifiers are ctrl and opt; `Mods` has no shift.] Also
+   unknown: whether modifiers count against the 6-key rollover limit
+   (gesture-lab said they "may or may not arrive").
+2. **"keys → sequencer → instrument" has one sequencer; the brief and the
+   OP-1 post both chain chord → arp.** [2 fixed sequencer slots.] More than
+   two is not needed by anything in the fit test.
+3. **"Every instrument gets a host envelope page" isn't true for Plaits or
+   drum kits** (own envelope / raw). [Only `Voiced` with `EnvPolicy::Host`
+   gets ENV; the opt-outs get SETTINGS minus what doesn't apply.]
+4. **"4 absolute strips" is not enough for cyclic and many-choice params**
+   (F1, F10). Not a challenge to the decision, but an exception list; flagged
+   because Ed said absolute strips surprised him and should know where relative
+   motion sneaks back in.
+5. **Grid interval in scale mode.** "Notes are scale degrees" holds up,
+   but "row = a fourth apart" is 3 degrees only in a 7-note scale; in a
+   pentatonic it is a different interval. [Keyboard layer decides; see
+   question 7.]
+6. **Roadmap says "N params"; the contract allows 12.** The "no hidden
+   layers" rule is kept by calling the extra pages visible pages, but a
+   module with 3 pages is already a fair amount to learn. [≤3 engine pages,
+   most modules 1–2; harness warns above 8 params.]
+
+# Assumptions made (copy in the track file)
+
+See `plans/module-contract.md`.
+
+# Open questions
+
+Each with a recommendation (so work isn't blocked); ordered by how much they
+change the design.
+
+1. **Shift's role** (Challenge 1). Recommend: settings only. Ctrl/opt are
+   note modifiers. Check rollover counts for modifiers.
+2. **Sequencer slots per track**: 1 or 2? Recommend **2** (a "shape"
+   sequencer like chord then a "play" sequencer like arp). Fixed, so the screen
+   and mental model don't change.
+3. **Page navigation keys.** Recommend ←/→ cycle pages, shift+←/→ reach the
+   host pages (SETTINGS), number row stays tracks/presets. The MOD page via
+   its own key (e.g. `M`) or hold to peek.
+4. **Relative strips for cyclic and many-choice stepped params** (F1/F10).
+   Recommend: yes. Absolute strips everywhere else. Haptic click per step for
+   stepped only.
+5. **Decay on the ENV page** (F9). Recommend: accept; keep ENV as the page
+   directly after the engine pages. If it hurts in play, the answer is a module
+   with its own decay param (like Plaits/kit), not a pinned strip.
+6. **Pitch bend source.** `BEND` setting exists and `NoteMsg::Bend` is in the
+   contract but nothing sends it: trackpad pressure was ruled out, the lid
+   angle is a wildcard. Recommend: keep the message, don't wire it, revisit
+   with a bender sequencer/modulator.
+7. **Isomorphic grid interval in scale mode**: row up = +3 degrees (a fourth
+   in a 7-note scale) vs a fixed number of degrees per octave fraction.
+   Recommend +3 and leave pentatonic/odd scales to be judged by ear.
+8. **Non-param module state** (step patterns for an Endless-style sequencer,
+   chop points). Recommend: not in v1; add `Preset.state: Vec<u8>` / a
+   `save_state` hook when the first module needs it (module state is plain data
+   already, so it is an addition). Same question for the "store audio instead
+   of motion lanes" thought: this contract is neutral, since motion lanes are
+   just timestamped `SetParam`s; decide in Phase 3.
+9. **Effect swap tails.** A 20 ms crossfade cuts a delay's tail. Recommend v1:
+   cut. Later: keep the old effect running with muted input for its tail
+   (≤2 s) and sum it, if Ed hears it as a click-free but abrupt change.
+10. **Delay time: stepped divisions + FINE, no truly free time.** Recommend: yes
+    for the first delay; a free-time slap/tape module can come later. Ed's call
+    (taste).
+11. **Dynamic labels** (an envelope follower's source selector lists track
+    names). Recommend: defer to M5; either a host-built `SOURCE` param or the
+    assignment gesture used for targets.
+12. **Plaits route**: FFI over the MIT C++ (small, `cc` crate, fixed buffers
+    at init) vs Rust port. Recommend FFI for the first port (fidelity,
+    speed to ship), record/replay unaffected; a port later if hot reload needs
+    pure Rust/WASM.
+13. **Module hosting** (Phase 4). The contract is WASM-able (§11); nothing
+    needed now.
+14. **Tombola/arp quantisation default**: grid-locked to the transport (feels
+    like a groovebox) vs free. Recommend grid-locked by default (QUANT = 1/16)
+    for the tombola; Ed to judge by ear in a later try.
+15. **Presets and the number row**: the roadmap uses 1–9 for tracks, presets
+    and loop variations. Recommend: a module has ≤ 9 factory presets and the
+    picker (M7) is where they are chosen; M0 only fixes their data shape.
