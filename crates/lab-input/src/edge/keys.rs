@@ -226,7 +226,14 @@ pub fn start(tx: Sender<InputEvent>, grab_for_ns: Option<u64>) -> Result<(), Str
         // SAFETY: runs until the process exits.
         unsafe { CFRunLoopRun() };
     });
-    ready_rx.recv().map_err(|e| e.to_string())?
+    ready_rx.recv().map_err(|e| e.to_string())??;
+    // macOS only refuses taps that include key down/up when permission is
+    // missing; a tap that also listens to flagsChanged is created anyway and
+    // then silently receives nothing. So the tap succeeding proves nothing.
+    if !permissions().input_monitoring {
+        return Err("event tap created but Input Monitoring is NOT granted, so key events will not arrive (System Settings > Privacy & Security > Input Monitoring: add your terminal, then restart it)".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

@@ -2,6 +2,14 @@
 
 use oqo_io::Nanos;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static FALLBACKS: AtomicU64 = AtomicU64::new(0);
+
+/// How many device timestamps were off our clock and replaced by arrival time.
+pub fn fallbacks() -> u64 {
+    FALLBACKS.load(Ordering::Relaxed)
+}
 
 #[repr(C)]
 struct TimebaseInfo {
@@ -41,6 +49,7 @@ pub fn on_host_clock(device_ns: u64) -> Nanos {
     if device_ns.abs_diff(now.0) < 1_000_000_000 {
         Nanos(device_ns)
     } else {
+        FALLBACKS.fetch_add(1, Ordering::Relaxed);
         now
     }
 }

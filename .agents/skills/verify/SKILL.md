@@ -20,7 +20,7 @@ The rule: verify the real artifact, not a proxy (prove-it-works principle).
 
 | Sense | How | Status |
 | --- | --- | --- |
-| Input replay | record touch/key events at the edge as our own types to a file; replay headless into the app/engine | 🚧 Phase 1 |
+| Input replay | ✅ `just try input` records touch/key events at the edge as `oqo_io` types to `scratch/input-<time>.jsonl`. `just try input replay <log> [--rollover]` prints the same summary headless (event counts, touch Hz, field ranges, max keys held, chord report). Tests replay `crates/lab-input/tests/fixtures/sample.jsonl`; regenerate with `lab-input synth <out>`. `just try input doctor` shows device enumeration and permission state. Limits: can't generate real touches/keys headless; real capture needs Ed's hands. Summary/Rollover are pure, reuse them to assert on any log. | ✅ |
 | Offline audio | render input log → WAV, then measure peak / RMS / NaN / denormal / spectrum / onsets with tolerances | 🚧 Phase 1-2 |
 | Screen | render a frame headless to PNG, or `screencapture -l <windowid> out.png` of the running app; read the PNG | 🚧 Phase 1 |
 | Latency | key event timestamp → first non-silent output sample; report device, buffer size and what's excluded | 🚧 Phase 1 |
@@ -36,6 +36,10 @@ Feel, sound quality, latency *perception*, joy. Don't guess. Give Ed a
 
 - Raw multitouch (MultitouchSupport) and key capture need macOS permissions
   (Input Monitoring / Accessibility) granted to the terminal running the app.
-  If events don't arrive, check permissions before debugging code.
+  If events don't arrive, check permissions before debugging code
+  (`just try input doctor`). Trap: a key event tap whose mask includes
+  flagsChanged is created even without Input Monitoring and then receives
+  nothing; trust `CGPreflightListenEventAccess`, not tap creation. Raw
+  multitouch needed no permission in testing.
 - Output through Bluetooth adds ~150ms+; measure latency on built-in output
   or wired headphones.

@@ -271,6 +271,10 @@ fn live(rollover: bool, grab: bool, secs: Option<f64>, pressure_scale: f32) -> i
     }
     let _ = log.into_inner().flush();
     println!("{status}");
+    println!(
+        "device timestamps off the host clock: {}",
+        lab_input::edge::clock::fallbacks()
+    );
     print!("{sum}");
     if rollover {
         print!("\nrollover:\n{}", roll.report());
