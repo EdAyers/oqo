@@ -5,11 +5,13 @@
 //!
 //! Key map: three letter rows are the isomorphic grid (Z row lowest; key right
 //! = +1 degree, row up = +3 degrees). ←/→ turn the page (engine pages, then the
-//! host's ENV page). ctrl/opt are note modifiers, shift is reserved for the
-//! settings layer (not built yet), cmd never plays. Esc toggles trackpad
+//! host's ENV page). Holding shift turns the ENV page into SETTINGS (mode, glide,
+//! voices, bend), OP-1 style; shift+←/→ jumps to the host pages from anywhere. A
+//! module with no host envelope has SETTINGS as an ordinary last page. ctrl/opt
+//! are note modifiers, cmd never plays. Esc toggles trackpad
 //! capture, cmd-q quits, Backspace resets the page. Caps Lock/F13 are never bound.
 
-use oqo_engine::host_params::{HOST_PAGES, HOST_PARAMS};
+use oqo_engine::host_params::{HOST_PARAMS, defaults_norm, host_pages};
 use oqo_io::{InputEvent, Key, Nanos, Touch, TouchFrame, TouchPhase};
 use oqo_module::{
     Command, KeyLayout, Kind, Mods, ModuleDesc, NoteId, NoteMsg, PageDesc, ParamAddr, ParamDesc,
@@ -48,14 +50,17 @@ pub fn pages_of(desc: &'static ModuleDesc) -> Vec<Page> {
             params: p.params,
         })
         .collect();
-    if matches!(desc.kind, Kind::Voiced { spec, .. } if spec.env == oqo_module::EnvPolicy::Host) {
-        v.extend(HOST_PAGES.iter().map(|p| Page {
-            title: p.title,
-            slot: Slot::Host,
-            params: p.params,
-        }));
-    }
+    v.extend(host_pages(desc).into_iter().map(|p| Page {
+        title: p.title,
+        slot: Slot::Host,
+        params: p.params,
+    }));
     v
+}
+
+/// Is this the host's ENV page (the one shift turns into SETTINGS)?
+pub fn is_env(p: &Page) -> bool {
+    p.slot == Slot::Host && p.params.first() == Some(&(oqo_engine::host_params::ENV_ATTACK as u8))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -77,6 +82,7 @@ struct HeldNote {
 pub struct Session {
     pub desc: &'static ModuleDesc,
     pub pages: Vec<Page>,
+    /// The page ←/→ is on (an index into `pages`); [`Session::page`] is what is shown.
     pub page: usize,
     pub scale: Scale,
     /// Base values, normalised (what the strips set; stepped-relative params
@@ -108,7 +114,7 @@ pub struct Session {
 impl Session {
     pub fn new(desc: &'static ModuleDesc) -> Self {
         let norm: Vec<f32> = desc.params.iter().map(ParamDesc::default_norm).collect();
-        let host_norm: Vec<f32> = HOST_PARAMS.iter().map(ParamDesc::default_norm).collect();
+        let host_norm = defaults_norm(desc);
         Self {
             desc,
             pages: pages_of(desc),
@@ -139,8 +145,29 @@ impl Session {
         vec![Command::SetScale(self.scale)]
     }
 
+    /// Index of the ENV page, if the module has one.
+    fn env_index(&self) -> Option<usize> {
+        self.pages.iter().position(is_env)
+    }
+
+    /// Pages ←/→ cycles through: everything except SETTINGS when it is the shift
+    /// layer of an ENV page.
+    pub fn ring_len(&self) -> usize {
+        self.pages.len() - usize::from(self.env_index().is_some())
+    }
+
+    /// Index (into `pages`) of the page shown: the current one, or SETTINGS while
+    /// shift is held on the ENV page.
+    pub fn shown(&self) -> usize {
+        if self.shift() && is_env(&self.pages[self.page]) {
+            self.pages.len() - 1
+        } else {
+            self.page
+        }
+    }
+
     pub fn page(&self) -> &Page {
-        &self.pages[self.page]
+        &self.pages[self.shown()]
     }
 
     /// The param (descriptor, base norm) on strip `i` of the current page.
@@ -224,12 +251,22 @@ impl Session {
                 self.fingers.clear();
                 self.strip_active = [false; STRIPS];
             }
-            Key::Left | Key::Right if !self.shift() => {
-                let n = self.pages.len();
+            Key::Left | Key::Right if self.shift() => {
+                // shift+arrows: the host pages (ENV, shown as SETTINGS while shift is down)
+                if let Some(i) = self
+                    .env_index()
+                    .or_else(|| self.pages.iter().position(|p| p.slot == Slot::Host))
+                {
+                    self.page = i;
+                }
+            }
+            Key::Left | Key::Right => {
+                let n = self.ring_len();
+                let cur = self.page.min(n - 1);
                 self.page = if key == Key::Right {
-                    (self.page + 1) % n
+                    (cur + 1) % n
                 } else {
-                    (self.page + n - 1) % n
+                    (cur + n - 1) % n
                 };
             }
             Key::Backspace => self.reset_page(out),
@@ -238,7 +275,7 @@ impl Session {
         }
     }
 
-    fn shift(&self) -> bool {
+    pub fn shift(&self) -> bool {
         self.held.contains(&Key::LeftShift) || self.held.contains(&Key::RightShift)
     }
 
@@ -586,6 +623,62 @@ mod tests {
             ph.iter().any(|&v| v > 0.5) && ph.last().unwrap() < &0.5,
             "wrapped: {ph:?}"
         );
+    }
+
+    static OWN: ModuleDesc = ModuleDesc {
+        id: "own",
+        name: "OWN",
+        kind: Kind::Voiced {
+            spec: VoiceSpec {
+                max_voices: 1,
+                default_voices: 1,
+                env: EnvPolicy::Own,
+            },
+            keys: KeyLayout::Isomorphic,
+        },
+        params: &PARAMS,
+        pages: &[PageDesc {
+            title: "P",
+            params: &[0, 1, 2, 3],
+        }],
+        action: None,
+        presets: &[],
+        telemetry: &[],
+    };
+
+    #[test]
+    fn an_own_envelope_module_has_settings_minus_what_does_not_apply() {
+        let mut s = Session::new(&OWN);
+        // no ENV page; SETTINGS is an ordinary page, without a VOICES strip (one voice)
+        assert_eq!(
+            s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
+            ["P", "SETTINGS"]
+        );
+        assert_eq!(s.ring_len(), 2);
+        assert_eq!(s.pages[1].params.len(), 3);
+        let key = |k: Key| {
+            InputEvent::Key(oqo_io::KeyEvent {
+                t: Nanos(1),
+                key: k,
+                down: true,
+            })
+        };
+        let mut out = Vec::new();
+        s.feed(&key(Key::Right), &mut out);
+        assert_eq!(s.page().title, "SETTINGS");
+        s.feed(
+            &InputEvent::Key(oqo_io::KeyEvent {
+                t: Nanos(2),
+                key: Key::Right,
+                down: false,
+            }),
+            &mut out,
+        );
+        s.feed(&key(Key::Right), &mut out);
+        assert_eq!(s.page().title, "P");
+        // and a polyphonic Host module starts with VOICES at its default_voices
+        let host = Session::new(&DESC);
+        assert_eq!(host.host_norm[oqo_engine::host_params::VOICES], 0.0);
     }
 
     #[test]

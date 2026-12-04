@@ -109,7 +109,9 @@ fn states(entry: &'static ModuleEntry) -> Result<Vec<State>, String> {
         if let Some(n) = norm {
             session.norm.iter_mut().for_each(|v| *v = n);
         }
-        let snap = p.shared.snapshot(np, 4);
+        let snap = p
+            .shared
+            .snapshot(np, oqo_engine::host_params::HOST_PARAMS.len());
         out.push(State {
             name,
             session,

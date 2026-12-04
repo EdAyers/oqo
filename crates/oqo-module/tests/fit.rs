@@ -29,7 +29,7 @@ static SAW: ModuleDesc = ModuleDesc {
     params: &[
         ParamDesc::continuous("cutoff", "CUTOFF", 90.0, 13000.0, Exp, U::Hz, 1200.0),
         ParamDesc::continuous("res", "RES", 0.55, 9.0, Exp, U::None, 1.0),
-        ParamDesc::continuous("envamt", "ENV", 0.0, 6.0, Linear, U::None, 2.0),
+        ParamDesc::continuous("envamt", "SWEEP", 0.0, 6.0, Linear, U::None, 2.0),
         ParamDesc::continuous("drive", "DRIVE", 1.0, 25.0, Pow(2.0), U::Ratio, 1.5),
         ParamDesc::continuous("detune", "DETUNE", 0.0, 45.0, Linear, U::Cents, 9.0),
         ParamDesc::continuous("vibrato", "VIBRATO", 0.0, 90.0, Pow(2.0), U::Cents, 0.0),

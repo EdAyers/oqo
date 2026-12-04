@@ -4,6 +4,7 @@
 
 pub mod demo;
 pub mod frames;
+pub mod host_stage;
 pub mod live;
 pub mod replay;
 pub mod session;

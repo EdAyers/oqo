@@ -261,7 +261,9 @@ impl Frontend for LiveFront {
         self.lat.drain(&mut self.probes);
         let session = self.ctl.session.lock().unwrap().clone();
         self.quit = session.quit;
-        let snap = self.audio_shared.snapshot(self.n_params, 4);
+        let snap = self
+            .audio_shared
+            .snapshot(self.n_params, oqo_engine::host_params::HOST_PARAMS.len());
         let key_ms = self.lat.recent_key_ours_ms(self.sr);
         let hud = Hud {
             lines: vec![

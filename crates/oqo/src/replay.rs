@@ -102,7 +102,7 @@ pub fn run(events: &[InputEvent], entry: &'static ModuleEntry, sr: u32, opt: &Op
         snaps.push(Snap {
             secs,
             session: session.clone(),
-            snapshot: shared.snapshot(n_params, 4),
+            snapshot: shared.snapshot(n_params, oqo_engine::host_params::HOST_PARAMS.len()),
         });
     };
     for ev in events {

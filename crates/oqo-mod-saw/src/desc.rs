@@ -16,8 +16,9 @@ static PARAMS: [ParamDesc; 6] = [
     ),
     // Q; damping k = 0.55 / Q
     ParamDesc::continuous("res", "RES", 0.35, 9.0, Curve::Exp, Unit::None, 0.8),
-    // how far the host envelope opens the filter, in octaves
-    ParamDesc::continuous("env", "ENV", 0.0, 4.0, Curve::Linear, Unit::None, 2.2),
+    // how far the host envelope (ENV page) opens the filter, in octaves. The envelope
+    // itself is the host's; this amount is the saw's, so it lives on its FILTER page.
+    ParamDesc::continuous("env", "SWEEP", 0.0, 4.0, Curve::Linear, Unit::None, 2.2),
     ParamDesc::continuous(
         "drive",
         "DRIVE",

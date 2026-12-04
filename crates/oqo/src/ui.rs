@@ -8,11 +8,12 @@
 //! rows 24-26 the key grid (held keys light up)
 //! ```
 
-use crate::session::{STRIPS, Session};
+use crate::host_stage;
+use crate::session::{STRIPS, Session, is_env};
 use oqo_engine::Snapshot;
 use oqo_gfx::scene::{COLS, Cell, ROWS, Scene, put, set_dot};
 use oqo_io::Key;
-use oqo_module::{Canvas, ParamDesc, ParamKind, Unit, View, ViewCtx};
+use oqo_module::{Canvas, Kind, ParamDesc, ParamKind, Slot, Unit, View, ViewCtx};
 
 pub const STAGE: (usize, usize, usize, usize) = (2, 4, 92, 9);
 const PX: usize = 2;
@@ -93,6 +94,13 @@ pub fn format_value(d: &ParamDesc, v: f32) -> String {
     }
 }
 
+fn max_voices(s: &Session) -> usize {
+    match s.desc.kind {
+        Kind::Voiced { spec, .. } => spec.max_voices as usize,
+        _ => 1,
+    }
+}
+
 /// `time`/`dt`: the view's own clock (seconds), not audio time.
 pub fn build(
     s: &Session,
@@ -120,12 +128,14 @@ pub fn build(
     );
     put(&mut cells, 2, 2, &"=".repeat(COLS - 4), 0.3);
     let mut x = 2;
-    for (i, p) in s.pages.iter().enumerate() {
+    for (i, p) in s.pages.iter().take(s.ring_len()).enumerate() {
         let on = i == s.page;
+        // holding shift on ENV shows SETTINGS in its place
+        let title = if on { s.page().title } else { p.title };
         let label = if on {
-            format!("[{}]", p.title)
+            format!("[{title}]")
         } else {
-            p.title.to_string()
+            title.to_string()
         };
         put(&mut cells, x, 3, &label, if on { 1.0 } else { 0.35 });
         x += label.len() + 3;
@@ -148,7 +158,17 @@ pub fn build(
             w,
             h,
         };
-        view.draw(&ctx, &mut c);
+        let page = s.page();
+        if page.slot == Slot::Host {
+            // ENV and SETTINGS are the same for every module: the host draws them
+            if is_env(page) {
+                host_stage::env_stage(&mut c, &snap.host_params, &snap.host);
+            } else {
+                host_stage::settings_stage(&mut c, &snap.host_params, &snap.host, max_voices(s));
+            }
+        } else {
+            view.draw(&ctx, &mut c);
+        }
     }
 
     // strips, in the screen columns of the trackpad zones
@@ -187,7 +207,7 @@ pub fn build(
         &mut cells,
         2,
         ROWS - 1,
-        "z a q keys  <- -> page  bksp reset page  esc trackpad  cmd-q quit",
+        "z a q keys  <- -> page  shift: settings  bksp reset page  esc trackpad  cmd-q quit",
         0.3,
     );
     Scene {
