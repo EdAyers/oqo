@@ -89,7 +89,7 @@ Checks (names as in the report): `descriptor`, `output`, `params`, `realtime`, `
   - duplicate param id → `descriptor` fails, every other check reports `skip: fix the descriptor first`
   - view that panics on small canvases / draws nothing → `view` fails; view that ignores telemetry → `view` warns
   - control: a good module (and a good `Own` module that returns `Done`) passes everything.
-- **PNGs looked at** (`scratch/modules/saw/view-*.png`, 1280x720): the SAW screen at idle (filter curve at 1400 Hz, strips at defaults), and chord with all params at 0.8 (curve peak moved to ~4.8 kHz Q4.7, strips at 80%, voice dots visible on the curve). Template view PNGs written and checked for ink by the harness.
+- **PNGs looked at** (`scratch/modules/saw/view-*.png`, 1280x720): the SAW screen at idle (filter curve at 1400 Hz, strips at defaults), and chord with all params at 0.8 (curve peak moved to ~4.8 kHz Q4.7, strips at 80%, voice dots visible on the curve). (The foo scaffold's PNGs were written by the same run; the harness checks they have ink.)
 
 ### SAW retrofit: what the harness found
 Nothing needed changing in SAW. Numbers: peak 0.899 / rms 0.070 on the stress script (9 notes on 8 voices), 0.2% of a core per voice, voices free 0.3 s after note-off, every param moves at least two features (`DETUNE`, `VIBRATO`, `ENV`... see `just module saw`). Two things worth knowing:
