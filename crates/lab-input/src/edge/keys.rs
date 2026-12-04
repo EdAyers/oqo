@@ -101,6 +101,7 @@ pub fn key_from_keycode(code: u16) -> Key {
         58 => LeftOption, 61 => RightOption, 55 => LeftCommand, 54 => RightCommand, 63 => Fn,
         122 => F1, 120 => F2, 99 => F3, 118 => F4, 96 => F5, 97 => F6,
         98 => F7, 100 => F8, 101 => F9, 109 => F10, 103 => F11, 111 => F12,
+        105 => F13, 107 => F14, 113 => F15, 106 => F16, 64 => F17, 79 => F18, 80 => F19, 90 => F20,
         other => Other(other),
     }
 }
@@ -176,7 +177,8 @@ extern "C" fn on_event(
     if let (Some(ev), Some(tx)) = (decode(ty, code, flags, rep, t), TX.get()) {
         let _ = tx.send(InputEvent::Key(ev));
     }
-    if grabbing {
+    // Reserved keys (Ed's Caps Lock → F13 remap) always reach the system.
+    if grabbing && !key_from_keycode(code).is_reserved() {
         std::ptr::null_mut()
     } else {
         event
@@ -254,9 +256,10 @@ mod tests {
             .collect();
         let keys: HashSet<Key> = named.iter().map(|&c| key_from_keycode(c)).collect();
         assert_eq!(keys.len(), named.len(), "two keycodes map to one Key");
-        assert_eq!(named.len(), 78, "every non-Other Key has a keycode");
+        assert_eq!(named.len(), 86, "every non-Other Key has a keycode");
         assert_eq!(key_from_keycode(0), Key::A);
-        assert_eq!(key_from_keycode(105), Key::Other(105)); // F13
+        assert_eq!(key_from_keycode(105), Key::F13); // Ed's Caps Lock remap
+        assert!(key_from_keycode(105).is_reserved());
     }
 
     #[test]

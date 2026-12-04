@@ -34,11 +34,13 @@ pub struct Touch {
     /// Position normalised to 0..=1, origin bottom-left of the trackpad.
     pub x: f32,
     pub y: f32,
-    /// Force, roughly 0..=1 (normalisation calibrated by the input spike).
+    /// Force in raw device units (built-in trackpad: ~0 light touch upwards;
+    /// max not yet calibrated). Normalise in the consumer, not here.
     pub pressure: f32,
     /// Contact area, device units.
     pub size: f32,
-    /// Contact ellipse: orientation in radians, axes in mm.
+    /// Contact ellipse: orientation in radians, axes in mm. `angle` is a
+    /// constant pi/2 on Ed's MacBook (orientation not reported): don't map it.
     pub angle: f32,
     pub major: f32,
     pub minor: f32,
@@ -75,6 +77,7 @@ pub enum Key {
     LeftShift, RightShift, LeftControl, RightControl,
     LeftOption, RightOption, LeftCommand, RightCommand, Fn,
     F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
+    F13, F14, F15, F16, F17, F18, F19, F20,
     /// Unmapped key: platform scancode, kept only so logs show it. Never match on the value.
     Other(u16),
 }
@@ -91,6 +94,13 @@ const ROWS: [&[Key]; 4] = {
 };
 
 impl Key {
+    /// Keys oqo must never bind or grab. Ed remaps Caps Lock to F13
+    /// system-wide for text completion (e.g. F13 a l space → α); it must keep
+    /// working while oqo runs.
+    pub fn is_reserved(self) -> bool {
+        matches!(self, Key::CapsLock | Key::F13)
+    }
+
     /// `(row, col)` on the four character rows: row 0 is the number row
     /// (starting at `` ` ``), row 3 the bottom row (starting at Z). Columns
     /// count from the leftmost key of each row; physical stagger is not applied.
@@ -250,5 +260,11 @@ mod tests {
         assert_eq!(Key::A.grid_position(), Some((2, 0)));
         assert_eq!(Key::Slash.grid_position(), Some((3, 9)));
         assert_eq!(Key::Space.grid_position(), None);
+    }
+
+    #[test]
+    fn caps_lock_remap_is_reserved() {
+        assert!(Key::F13.is_reserved() && Key::CapsLock.is_reserved());
+        assert!(!Key::A.is_reserved());
     }
 }
