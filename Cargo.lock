@@ -1575,7 +1575,9 @@ dependencies = [
 name = "oqo-mod-lfo"
 version = "0.0.0"
 dependencies = [
+ "hound",
  "oqo-module",
+ "png",
 ]
 
 [[package]]

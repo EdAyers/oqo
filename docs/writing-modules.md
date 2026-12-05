@@ -406,11 +406,14 @@ recordable). You never know what you modulate.
   is just below a cycle round up to exactly 1.0 in `f32`** (it reads as the start of the
   next cycle: the LFO had exactly this bug).
 - **Rate that is free *and* tempo-synced in one strip** (the LFO's RATE): a log Hz param
-  whose value near a division's rate at the current tempo (within 12%) *is* that division.
+  whose value near a division's rate at the current tempo (within 8%; nine divisions, 1BAR to 1/16T incl. 3/4 and 1/3 bar) *is* that division.
   The module keeps `lock: Option<(division, rate_when_locked)>`: while the param is
   untouched (within 0.4%) the lock holds, so a snapped rate follows tempo changes; when
   it moves the lock is decided again. The mapping of the param never changes; only the
   module's behaviour near a detent does. Publish the lock in telemetry for the view.
+  When the lock changes, **do not let the phase jump**: keep the old phase going and decay
+  the gap to the beat-locked one exponentially (the LFO: tau 60 ms, a function of
+  `ctx.frames`, so block cuts don't matter) until it lands exactly on the beat.
 - `actions`: the click while your page is shown (Space for now): `Press`/`Release`;
   ignore a `Release` you never saw a `Press` for. Delivered with the next cell.
 - `notes` is empty and `sidechain` is `None` for now (key-sync and the audio follower are

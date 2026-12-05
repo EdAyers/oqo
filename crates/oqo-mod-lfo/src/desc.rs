@@ -1,13 +1,28 @@
 use oqo_module::{ActionDesc, Curve, Kind, ModuleDesc, PageDesc, ParamDesc, Polarity, Unit};
 
 /// The tempo divisions RATE snaps to (magnetic detents), longest first.
-pub const DIVS: [&str; 7] = ["1BAR", "1/2", "1/4", "1/8", "1/8T", "1/16", "1/16T"];
+/// "3/4" and "1/3" are fractions of a bar (3 and 4/3 beats at 4/4).
+pub const DIVS: [&str; 9] = [
+    "1BAR", "3/4", "1/2", "1/3", "1/4", "1/8", "1/8T", "1/16", "1/16T",
+];
 /// Length of each division in beats (quarter notes).
-pub const DIV_BEATS: [f64; 7] = [4.0, 2.0, 1.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0];
-/// Half-width of a detent, as a rate ratio: a RATE within 12% (about 2 semitones of rate,
-/// ~4% of the strip) of a division's rate at the current tempo is that division. The
-/// neighbouring divisions are at least 1.33x apart, so the windows never touch.
-pub const CAPTURE: f32 = 1.12;
+pub const DIV_BEATS: [f64; 9] = [
+    4.0,
+    3.0,
+    2.0,
+    4.0 / 3.0,
+    1.0,
+    0.5,
+    1.0 / 3.0,
+    0.25,
+    1.0 / 6.0,
+];
+/// Half-width of a detent, as a rate ratio: a RATE within 8% (+-1.3% of the 400x strip)
+/// of a division's rate at the current tempo is that division. It was 12% with 7 detents;
+/// with 9, neighbours 1.33x apart (4.8% of the strip) would have left only 1% of free Hz
+/// between windows, so the window shrank: now >= 2.2% free between any two, and the
+/// detents cover 23% of the strip in all (was 27%). See `detent_gaps_stay_uncluttered`.
+pub const CAPTURE: f32 = 1.08;
 /// How far RATE may move (as a ratio) and still count as "not touched" for a locked division,
 /// which is what lets a snapped rate follow tempo changes.
 pub const HOLD: f32 = 1.004;
@@ -63,6 +78,36 @@ pub static DESC: ModuleDesc = ModuleDesc {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    /// The detents on the strip: capture windows must not touch and must leave free Hz.
+    #[test]
+    fn detent_gaps_stay_uncluttered() {
+        let mut ratios: Vec<f64> = DIV_BEATS.to_vec();
+        ratios.sort_by(|a, b| b.partial_cmp(a).unwrap());
+        let strip = (20.0f64 / 0.05).ln();
+        let mut min_gap = f64::MAX;
+        for w in ratios.windows(2) {
+            let r = w[0] / w[1]; // rate ratio between neighbours
+            min_gap = min_gap.min(r);
+            // free gap between the two capture windows, as a share of the strip
+            let free = (r.ln() - 2.0 * (CAPTURE as f64).ln()) / strip;
+            assert!(
+                free > 0.02,
+                "{} -> {} leaves {:.3} of the strip",
+                w[0],
+                w[1],
+                free
+            );
+        }
+        assert!(min_gap >= 1.33, "{min_gap}");
+        assert_eq!(DIVS.len(), DIV_BEATS.len());
+        // nothing but the neighbour's own centre is snapped to a different division
+        for d in 0..DIVS.len() {
+            assert_eq!(snap(div_hz(d, 120.0), 120.0), Some(d));
+        }
+    }
+
     #[test]
     fn declaration_is_valid() {
         super::DESC.validate().unwrap();

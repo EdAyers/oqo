@@ -11,7 +11,7 @@ mod lfo;
 mod view;
 
 pub use desc::DESC;
-pub use lfo::shape;
+pub use lfo::{Lfo, SNAP_TAU, shape};
 use oqo_module::{InitCtx, ModuleEntry, ModuleInstance, View};
 
 pub const ENTRY: ModuleEntry = ModuleEntry {

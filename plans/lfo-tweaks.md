@@ -1,6 +1,6 @@
 # LFO RATE detents: thirds, 3/4, smooth snap
 
-> **Status:** in progress. **Branch:** lfo-tweaks
+> **Status:** done, waiting for Ed's ears. **Branch:** lfo-tweaks
 
 ## Goal
 Ed likes RATE snapping to bar fractions. (1) "It would be great to have
@@ -27,11 +27,31 @@ Read: AGENTS.md, `plans/four-params.md`, `docs/writing-modules.md`
   worker (`ux`) is adding detent labels/haptics in the app.
 
 ## Done when
-- [ ] New detents + tests; phase continuity test; harness green.
-- [ ] `scratch/lfo-tweaks/sweep.wav` (+ PNG) for Ed; Try it.
+- [x] New detents + tests; phase continuity test; harness green.
+- [x] `scratch/lfo-tweaks/sweep.wav` (+ PNG) for Ed; Try it.
 
 ## Try it (for Ed)
+`cargo run --release -p oqo-mod-lfo --example sweep -- scratch/lfo-tweaks` (already run), then
+open `scratch/lfo-tweaks/sweep.wav` (24 s sweep 0.5->12 Hz and back at 120 BPM with a beat click,
+old hard snap, 1 s gap, then smooth snap) and `sweep.png`.
+Live: `just run --mod1 lfo`, aim it at something, sweep RATE.
+- [ ] Do the 3/4 and 1/3 (bar) snaps feel useful and not cluttered?
+- [ ] Is the glide (60 ms) quick enough / still reads as locked? `SNAP_TAU` in `lfo.rs`
+      (0 = old hard jump; try 0.03 / 0.15).
+
+## Evidence
+- Detents (120 BPM Hz): 1BAR .5, 3/4 .667, 1/2 1, 1/3 1.5, 1/4 2, 1/8 4, 1/8T 6, 1/16 8,
+  1/16T 12. Neighbour ratios 1.33-2x = 4.8%-11.6% of the 400x strip. At the old 12% capture
+  the windows left only 1% of the strip free between 1BAR/3/4 and 1/3 vs 1/4, so capture is
+  now 8% (+-1.3% of strip): >= 2.2% free between any two; coverage 23% (was 27% with 7).
+- Max phase step per 64-frame cell beyond the Hz in effect, sweep through all detents up
+  and down: hard jump 0.484 cycles, smooth 0.0108 cycles (test `snapping_does_not_jump_the_phase`).
+  A snap lands exactly on the beat phase (`a_snap_lands_exactly_on_the_beat`).
 
 ## Assumptions
+- 3/4 and 1/3 are fractions of a bar in 4/4 (3 and 4/3 beats); labels "3/4", "1/3".
+- Only one glide built (exponential, tau 60 ms); the const compares against hard jump (0).
+  Leaving a detent to free Hz also continues from the current phase.
+- DIVS indices shifted (inserted in order, 1/8 is now 5); the view uses names.
 
 ## Decisions / feedback

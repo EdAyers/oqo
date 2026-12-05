@@ -9,3 +9,7 @@ workspace = true
 
 [dependencies]
 oqo-module = { path = "../oqo-module" }
+
+[dev-dependencies]
+hound = "3.5.1"
+png = "0.17"
