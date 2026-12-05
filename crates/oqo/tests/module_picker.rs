@@ -3,7 +3,7 @@
 //! restores the original exactly, EMPTY, and a whole replay through the engine measured for
 //! clicks, allocation and retired modules. Frames land in `scratch/module-picker/`.
 
-use oqo::demo::{Builder, T0};
+use oqo::demo::{Builder, T0, card_x};
 use oqo::replay::{self, Options, Sent};
 use oqo::session::{DWELL_MS, SWAP_GAP_MS, Session, is_blank};
 use oqo::{DEFAULT_MODULE, Track};
@@ -15,9 +15,20 @@ use oqo_module::{Command, Slot};
 static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 const SR: u32 = 48_000;
-const DRIVE_X: f32 = 0.75; // the right card of a two-card picker
-const EMPTY_X: f32 = 0.25;
-const FM_X: f32 = 0.5; // the FM card of the instrument picker (three cards: saw, fm, plaits)
+// Card positions come from the module id, never from a fixed x: registering a module
+// changes how many cards a picker has (`oqo::demo::card_x`).
+fn col_empty_x() -> f32 {
+    card_x(Slot::Colour, None)
+}
+fn col_drive_x() -> f32 {
+    card_x(Slot::Colour, Some("drive"))
+}
+fn saw_x() -> f32 {
+    card_x(Slot::Instrument, Some("saw"))
+}
+fn fm_x() -> f32 {
+    card_x(Slot::Instrument, Some("fm"))
+}
 
 fn saw() -> &'static oqo_module::ModuleEntry {
     &DEFAULT_MODULE
@@ -91,7 +102,8 @@ fn the_slots_key_again_opens_its_picker_esc_and_the_key_close_it_without_grabbin
         "5 COLOUR: pick an effect"
     );
     let names: Vec<_> = sp.entries.iter().map(|e| e.map(|e| e.desc.name)).collect();
-    assert_eq!(names, [None, Some("DRIVE")], "EMPTY first, then what fits");
+    assert_eq!(names[0], None, "EMPTY first");
+    assert!(names.contains(&Some("DRIVE")), "then what fits: {names:?}");
     // Esc closes it and does not release the trackpad
     b.evs.clear();
     tap(&mut b, 300.0, Key::Escape);
@@ -150,7 +162,15 @@ fn every_slot_kind_opens_with_the_right_cards() {
             .as_ref()
             .unwrap_or_else(|| panic!("{k:?} did not open"));
         let names: Vec<_> = sp.entries.iter().map(|e| e.map(|e| e.desc.name)).collect();
-        assert_eq!(names, cards, "{k:?}");
+        // the cards we expect, in order; other registered modules may sit between them
+        let mut rest = names.iter();
+        for want in cards {
+            assert!(
+                rest.any(|n| n == want),
+                "{k:?}: {want:?} missing or out of order in {names:?}"
+            );
+        }
+        assert_eq!(names.first(), cards.first(), "{k:?}: EMPTY / first card");
         for e in sp.entries.iter().flatten() {
             assert!(!e.desc.about.is_empty());
         }
@@ -163,7 +183,8 @@ fn touching_an_empty_slots_page_opens_its_picker_and_the_finger_steers_it() {
     let mut s = session(&t);
     let mut b = Builder::default();
     tap(&mut b, 0.0, Key::Digit6);
-    b.path(100.0, 1, &[(0.0, 0.5, 0.5), (400.0, 0.5, 0.5)]);
+    let delay_x = card_x(Slot::Space, Some("delay"));
+    b.path(100.0, 1, &[(0.0, delay_x, 0.5), (400.0, delay_x, 0.5)]);
     let cmds = run(&mut s, &b.evs[..2]); // key down/up
     assert!(cmds.is_empty());
     let first_frame = b
@@ -206,11 +227,15 @@ fn hovering_swaps_only_after_a_dwell_and_never_closer_than_the_gap() {
     for i in 0..50 {
         way.push((
             i as f64 * 30.0,
-            if i % 2 == 0 { EMPTY_X } else { DRIVE_X },
+            if i % 2 == 0 {
+                col_empty_x()
+            } else {
+                col_drive_x()
+            },
             0.5,
         ));
     }
-    way.push((1500.0, DRIVE_X, 0.5));
+    way.push((1500.0, col_drive_x(), 0.5));
     b.path(300.0, 1, &way);
     let cmds = run(&mut s, &b.evs);
     assert!(
@@ -226,7 +251,11 @@ fn hovering_swaps_only_after_a_dwell_and_never_closer_than_the_gap() {
     tap(&mut b, 100.0, Key::Digit5);
     let mut way = Vec::new();
     for i in 0..20 {
-        let x = if i % 2 == 0 { EMPTY_X } else { DRIVE_X };
+        let x = if i % 2 == 0 {
+            col_empty_x()
+        } else {
+            col_drive_x()
+        };
         way.push((i as f64 * 90.0, x, 0.5));
         way.push((i as f64 * 90.0 + 80.0, x, 0.5));
     }
@@ -255,10 +284,10 @@ fn a_flick_that_lifts_inside_the_gap_keeps_what_was_heard() {
         300.0,
         1,
         &[
-            (0.0, EMPTY_X, 0.5),
-            (72.0, EMPTY_X, 0.5),
-            (73.0, DRIVE_X, 0.5),
-            (81.0, DRIVE_X, 0.5),
+            (0.0, col_empty_x(), 0.5),
+            (72.0, col_empty_x(), 0.5),
+            (73.0, col_drive_x(), 0.5),
+            (81.0, col_drive_x(), 0.5),
         ],
     );
     let cmds = run(&mut s, &b.evs);
@@ -295,7 +324,7 @@ fn cancel_puts_the_original_back_params_and_modulator_target_exactly() {
         tap(&mut b, 940.0, Key::Digit3);
         tap(&mut b, 1000.0, Key::Digit3);
         // hear FM (which has no CUTOFF: the TARGET goes OFF while it is loaded)
-        b.path(1100.0, 1, &[(0.0, FM_X, 0.5), (200.0, FM_X, 0.5)]);
+        b.path(1100.0, 1, &[(0.0, fm_x(), 0.5), (200.0, fm_x(), 0.5)]);
         // (the path lifts; so hold the finger with a long path and cancel before it ends)
         b.evs.truncate(b.evs.len() - 2);
         let t_cancel = 1100.0 + 150.0;
@@ -315,7 +344,7 @@ fn cancel_puts_the_original_back_params_and_modulator_target_exactly() {
         o.path(
             t_cancel + 20.0,
             1,
-            &[(0.0, EMPTY_X, 0.5), (50.0, EMPTY_X, 0.5)],
+            &[(0.0, saw_x(), 0.5), (50.0, saw_x(), 0.5)],
         );
         b.evs.extend(o.evs);
         let cmds = run(&mut s, &b.evs);
@@ -370,10 +399,10 @@ fn hopping_through_another_module_and_back_keeps_params_and_targets_like_never_l
         1200.0,
         1,
         &[
-            (0.0, FM_X, 0.5),
-            (150.0, FM_X, 0.5),
-            (160.0, EMPTY_X, 0.5),
-            (330.0, EMPTY_X, 0.5),
+            (0.0, fm_x(), 0.5),
+            (150.0, fm_x(), 0.5),
+            (160.0, saw_x(), 0.5),
+            (330.0, saw_x(), 0.5),
         ],
     );
     let cmds = run(&mut s, &b.evs);
@@ -400,7 +429,7 @@ fn committing_to_another_module_carries_shared_params_by_id_and_drops_what_has_n
     tap(&mut b, 480.0, Key::Digit4);
     tap(&mut b, 520.0, Key::Digit3);
     tap(&mut b, 560.0, Key::Digit3);
-    b.path(600.0, 1, &[(0.0, FM_X, 0.5), (200.0, FM_X, 0.5)]);
+    b.path(600.0, 1, &[(0.0, fm_x(), 0.5), (200.0, fm_x(), 0.5)]);
     run(&mut s, &b.evs);
     assert_eq!(s.desc.id, "fm");
     assert_eq!(
@@ -430,8 +459,8 @@ fn empty_clears_effects_sequencers_and_modulators_and_cancel_brings_them_back() 
         let orig_id = sp.entries[sp.orig].unwrap().desc.id;
         // rest on EMPTY (the left card), lift
         let mut b = Builder::default();
-        let n = sp.entries.len() as f32;
-        b.path(300.0, 1, &[(0.0, 0.5 / n, 0.5), (200.0, 0.5 / n, 0.5)]);
+        let x = card_x(slot, None);
+        b.path(300.0, 1, &[(0.0, x, 0.5), (200.0, x, 0.5)]);
         let cmds = run(&mut s, &b.evs);
         assert_eq!(clears(&cmds), [(clears(&cmds)[0].0, slot)], "{slot:?}");
         assert!(s.modules().desc_of(slot).is_none());
@@ -447,7 +476,7 @@ fn empty_clears_effects_sequencers_and_modulators_and_cancel_brings_them_back() 
         let mut b = Builder::default();
         tap(&mut b, 0.0, key);
         tap(&mut b, 100.0, key);
-        b.path(300.0, 1, &[(0.0, 0.5 / n, 0.5), (400.0, 0.5 / n, 0.5)]);
+        b.path(300.0, 1, &[(0.0, x, 0.5), (400.0, x, 0.5)]);
         let cut = b.evs.len() - 2;
         let mut head: Vec<_> = b.evs[..cut].to_vec();
         let mut esc = Builder::default();
@@ -488,18 +517,26 @@ fn rapid_auditioning_is_click_free_allocation_free_and_returns_every_module() {
         }
         way
     };
-    b.path(500.0, 1, &hops(28, EMPTY_X, DRIVE_X));
+    b.path(500.0, 1, &hops(28, col_empty_x(), col_drive_x()));
     // instrument: SAW / FM
     open(&mut b, 3300.0, Key::Digit3);
-    b.path(3500.0, 2, &hops(28, EMPTY_X, DRIVE_X));
+    b.path(3500.0, 2, &hops(28, saw_x(), fm_x()));
     // space: the delay out and in
     open(&mut b, 6300.0, Key::Digit6);
-    b.path(6500.0, 3, &hops(20, EMPTY_X, DRIVE_X));
+    b.path(
+        6500.0,
+        3,
+        &hops(
+            20,
+            card_x(Slot::Space, None),
+            card_x(Slot::Space, Some("delay")),
+        ),
+    );
     // play sequencer: ARP / EMPTY / CHORD
     open(&mut b, 8500.0, Key::Digit2);
     let mut way = Vec::new();
     for i in 0..18 {
-        let x = [0.17, 0.5, 0.83][i % 3];
+        let x = [Some("arp"), None, Some("chord")].map(|id| card_x(Slot::Sequencer(1), id))[i % 3];
         way.push((i as f64 * 90.0, x, 0.5));
         way.push((i as f64 * 90.0 + 80.0, x, 0.5));
     }
@@ -730,10 +767,10 @@ fn the_picker_draws_cards_for_every_slot_kind() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scratch/module-picker");
     // (name, slot key, card x to rest on after a first look at the current module)
     for (name, key, x) in [
-        ("inst", Key::Digit3, DRIVE_X),
-        ("fx", Key::Digit5, EMPTY_X),
-        ("seq", Key::Digit2, 0.83),
-        ("mod", Key::Digit8, DRIVE_X),
+        ("inst", Key::Digit3, fm_x()),
+        ("fx", Key::Digit5, col_empty_x()),
+        ("seq", Key::Digit2, card_x(Slot::Sequencer(1), Some("arp"))),
+        ("mod", Key::Digit8, card_x(Slot::Modulator(1), Some("lfo"))),
         ("space-empty", Key::Digit6, 0.0),
     ] {
         let mut b = Builder::default();
@@ -741,7 +778,8 @@ fn the_picker_draws_cards_for_every_slot_kind() {
         if name == "space-empty" {
             // just the blank page, then a touch that opens the picker and rests on the right card
             tap(&mut b, 300.0, key);
-            b.path(900.0, 1, &[(0.0, 0.75, 0.5), (700.0, 0.75, 0.5)]);
+            let x = card_x(Slot::Space, Some("delay"));
+            b.path(900.0, 1, &[(0.0, x, 0.5), (700.0, x, 0.5)]);
         } else {
             open(&mut b, 200.0, key);
             b.path(

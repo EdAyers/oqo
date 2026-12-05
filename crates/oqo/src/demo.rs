@@ -26,6 +26,28 @@ pub fn finger(id: u32, phase: TouchPhase, x: f32, y: f32) -> Touch {
     }
 }
 
+/// Where on the pad (`x`, `y`) the module picker's card for `id` is (`None` = EMPTY), for
+/// `slot` with every registered module. Tests aim a finger by module id with this, never by
+/// a hard-coded position, so registering another module never moves what they mean.
+pub fn card_xy(slot: oqo_module::Slot, id: Option<&str>) -> (f32, f32) {
+    let entries = crate::session::slot_entries(slot);
+    let i = entries
+        .iter()
+        .position(|e| e.map(|e| e.desc.id) == id)
+        .unwrap_or_else(|| panic!("no card {id:?} in the {slot:?} picker"));
+    let (cols, rows) = crate::picker::grid(entries.len());
+    let (c, r) = (i % cols, i / cols);
+    (
+        (c as f32 + 0.5) / cols as f32,
+        1.0 - (r as f32 + 0.5) / rows as f32,
+    )
+}
+
+/// The `x` of [`card_xy`].
+pub fn card_x(slot: oqo_module::Slot, id: Option<&str>) -> f32 {
+    card_xy(slot, id).0
+}
+
 #[derive(Default)]
 pub struct Builder {
     pub evs: Vec<InputEvent>,

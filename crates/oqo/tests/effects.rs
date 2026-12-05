@@ -2,7 +2,7 @@
 //! rendered audio), a modulator can aim at an effect's param from the 2D map, and the
 //! module picker swaps modules live during a replay without losing or freeing anything.
 
-use oqo::demo::Builder;
+use oqo::demo::{Builder, card_x};
 use oqo::replay::{self, Options, Sent};
 use oqo::session::Session;
 use oqo::{Track, ui};
@@ -183,25 +183,45 @@ fn the_picker_swaps_modules_live_and_everything_comes_back_to_be_freed_off_the_a
     let mut b = Builder::default();
     b.key(100.0, Key::Z, true); // a held note through all of it
     // pick(ms, press the slot's key n times, card): rest on a card of the picker, lift
-    let pick = |b: &mut Builder, ms: f64, key: Key, presses: usize, x: f32| {
-        for i in 0..presses {
-            key_ev(b, ms + 80.0 * i as f64, key);
-        }
-        b.path(
-            ms + 80.0 * presses as f64,
-            1,
-            &[(0.0, x, 0.5), (150.0, x, 0.5)],
-        );
-    };
-    pick(&mut b, 300.0, Key::Digit5, 2, 0.75); // COLOUR (empty): drive in
-    pick(&mut b, 900.0, Key::Digit5, 1, 0.25); // drive -> empty
-    pick(&mut b, 1300.0, Key::Digit5, 2, 0.75); // drive again (empty page: press, press)
-    pick(&mut b, 1800.0, Key::Digit6, 2, 0.5); // SPACE: delay in (cards: empty, delay, reverb)
+    let pick =
+        |b: &mut Builder, ms: f64, key: Key, presses: usize, (slot, id): (Slot, Option<&str>)| {
+            let x = card_x(slot, id);
+            for i in 0..presses {
+                key_ev(b, ms + 80.0 * i as f64, key);
+            }
+            b.path(
+                ms + 80.0 * presses as f64,
+                1,
+                &[(0.0, x, 0.5), (150.0, x, 0.5)],
+            );
+        };
+    pick(&mut b, 300.0, Key::Digit5, 2, (Slot::Colour, Some("drive"))); // COLOUR (empty): drive in
+    pick(&mut b, 900.0, Key::Digit5, 1, (Slot::Colour, None)); // drive -> empty
+    pick(
+        &mut b,
+        1300.0,
+        Key::Digit5,
+        2,
+        (Slot::Colour, Some("drive")),
+    ); // drive again (empty page: press, press)
+    pick(&mut b, 1800.0, Key::Digit6, 2, (Slot::Space, Some("delay"))); // SPACE: delay in
     b.key(2300.0, Key::LeftShift, true);
-    pick(&mut b, 2320.0, Key::Digit0, 2, 0.75); // shift+0: GLUE in
+    pick(&mut b, 2320.0, Key::Digit0, 2, (Slot::Master, Some("glue"))); // shift+0: GLUE in
     b.key(2750.0, Key::LeftShift, false);
-    pick(&mut b, 2800.0, Key::Digit3, 2, 0.5); // the instrument (it is on page 3 only after a trip): saw -> fm (middle of three cards: saw, fm, plaits)
-    pick(&mut b, 3300.0, Key::Digit3, 1, 0.25); // fm -> saw
+    pick(
+        &mut b,
+        2800.0,
+        Key::Digit3,
+        2,
+        (Slot::Instrument, Some("fm")),
+    ); // the instrument (it is on page 3 only after a trip): saw -> fm
+    pick(
+        &mut b,
+        3300.0,
+        Key::Digit3,
+        1,
+        (Slot::Instrument, Some("saw")),
+    ); // fm -> saw
     b.key(4000.0, Key::Z, false);
     b.evs.sort_by_key(|e| e.t().0);
     let run = || {
@@ -285,7 +305,8 @@ fn emptying_a_slot_a_modulator_aimed_at_leaves_it_off_in_the_session_and_in_the_
     // ROUTING is where the shortcut lands: go back to the delay's page and empty the slot
     key_ev(&mut b, 1100.0, Key::Digit6); // SPACE
     key_ev(&mut b, 1300.0, Key::Digit6); // the key again: the module picker
-    b.path(1400.0, 2, &[(0.0, 0.25, 0.5), (150.0, 0.25, 0.5)]); // rest on EMPTY, lift
+    let x = card_x(Slot::Space, None);
+    b.path(1400.0, 2, &[(0.0, x, 0.5), (150.0, x, 0.5)]); // rest on EMPTY, lift
     b.key(2000.0, Key::Z, true);
     b.key(2100.0, Key::Z, false);
     b.evs.sort_by_key(|e| e.t().0);
