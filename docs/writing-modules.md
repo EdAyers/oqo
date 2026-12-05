@@ -260,8 +260,9 @@ fn reset(&mut self)
 action, telemetry names; `Kind::Sequencer`), `seq.rs` (the `Sequencer`, and the
 `View` in the template), `lib.rs` (`ENTRY`, `create`, `p::NAME` indices).
 Params, pages, strips and the view work exactly as in sections 2 and 4; the host
-page order for a track is: instrument pages, ENV, shape pages, play pages (left/right
-arrows), and SONG (tempo, key, scale) under shift+arrows.
+page order for a track is: instrument pages, ENV, shape pages, play pages, and SONG
+(tempo, key, scale). Pages are reached by number keys, one per slot (1 shape, 2 play, 3
+instrument, 4 ENV, 5 colour, 6 space, 7/8/9 modulators, 0 SONG, shift+0 glue).
 
 ### What `process` gets
 
@@ -371,7 +372,7 @@ is the scaffold.
 ```
 just new-module wobl --kind modulator    # crates/oqo-mod-wobl, registered, a free-running wobble
 just module wobl                         # harness: numbers, PNGs, demo.wav
-just run --mod1 wobl                     # play it: hold 1, touch a strip (aims modulator 1 there)
+just run --mod1 wobl                     # play it: hold 7, touch a strip (aims modulator 1 there)
 ```
 
 ```rust
@@ -414,6 +415,11 @@ recordable). You never know what you modulate.
   When the lock changes, **do not let the phase jump**: keep the old phase going and decay
   the gap to the beat-locked one exponentially (the LFO: tau 60 ms, a function of
   `ctx.frames`, so block cuts don't matter) until it lands exactly on the beat.
+  **Declare the detents** on the param (`.with_detents(&DETENTS)`, `oqo_module::Detents`: the
+  division labels, their lengths in beats, the capture ratio, and whether the value is a
+  length in beats or a rate in Hz) so the strip says "1/4" when the value is on one, draws a
+  tick for each and clicks the trackpad (`--haptics`) as one is caught. Build the module's own
+  snap from the same tables, so a new detent appears everywhere at once.
 - `actions`: the click while your page is shown (Space for now): `Press`/`Release`;
   ignore a `Release` you never saw a `Press` for. Delivered with the next cell.
 - `notes` is empty and `sidechain` is `None` for now (key-sync and the audio follower are
@@ -480,7 +486,7 @@ scaffold.
 just new-module fizz --kind effect      # crates/oqo-mod-fizz, registered; a lowpass in the colour slot
 just module fizz                        # harness: numbers, PNGs, demo.wav
 just run --colour fizz                  # play it (--space / --glue for those slots)
-                                        # in the app: Up/Down walk to a slot's page, = and - swap its module live
+                                        # in the app: 5 / 6 / shift+0 go to a slot's page, = and - swap its module live
 ```
 
 **What you write:** `desc.rs` (params in one page of up to 4, `Kind::Effect{slot}`,

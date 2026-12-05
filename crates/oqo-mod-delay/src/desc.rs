@@ -1,4 +1,7 @@
-use oqo_module::{Curve, EffectSlot, Kind, ModuleDesc, PageDesc, ParamDesc, PresetDesc, Unit};
+use oqo_module::{
+    Curve, DetentDomain, Detents, EffectSlot, Kind, ModuleDesc, PageDesc, ParamDesc, PresetDesc,
+    Unit,
+};
 
 /// The musical divisions TIME locks to (length in beats = quarter notes, name).
 pub const DIVISIONS: [(f32, &str); 15] = [
@@ -19,8 +22,42 @@ pub const DIVISIONS: [(f32, &str); 15] = [
     (4.0, "1BAR"),
 ];
 
+const fn division_labels() -> [&'static str; DIVISIONS.len()] {
+    let mut out = [""; DIVISIONS.len()];
+    let mut i = 0;
+    while i < DIVISIONS.len() {
+        out[i] = DIVISIONS[i].1;
+        i += 1;
+    }
+    out
+}
+
+const fn division_beats() -> [f64; DIVISIONS.len()] {
+    let mut out = [0.0; DIVISIONS.len()];
+    let mut i = 0;
+    while i < DIVISIONS.len() {
+        out[i] = DIVISIONS[i].0 as f64;
+        i += 1;
+    }
+    out
+}
+
+static DIVISION_LABELS: [&str; DIVISIONS.len()] = division_labels();
+static DIVISION_BEATS: [f64; DIVISIONS.len()] = division_beats();
+
+/// The detents as the descriptor declares them (the screen says "1/8" when TIME is on one,
+/// and the trackpad clicks as it is caught). Same table and window as [`snap`].
+static DETENTS: Detents = Detents {
+    labels: &DIVISION_LABELS,
+    beats: &DIVISION_BEATS,
+    capture: DETENT_RATIO,
+    domain: DetentDomain::Beats,
+};
+
 /// How close (in log distance: 0.035 is 3.5 %) TIME has to be to a division to lock to it.
 const DETENT: f32 = 0.035;
+/// The same window as a ratio (e^0.035).
+const DETENT_RATIO: f32 = 1.0356;
 
 /// TIME in beats through the detents: within a few percent of a division it *is* that
 /// division (tempo-synced), anywhere between it is free (still measured in beats, so it
@@ -45,7 +82,8 @@ pub fn snap(beats: f32) -> (f32, Option<usize>) {
 // FEEDBK is how much of each echo comes round again; TONE darkens (-) or thins (+) the
 // echoes as they go round; MIX is the echoes' level against the dry signal (which stays).
 static PARAMS: [ParamDesc; 4] = [
-    ParamDesc::continuous("time", "TIME", 0.125, 4.0, Curve::Exp, Unit::Beats, 0.75),
+    ParamDesc::continuous("time", "TIME", 0.125, 4.0, Curve::Exp, Unit::Beats, 0.75)
+        .with_detents(&DETENTS),
     ParamDesc::continuous(
         "feedbk",
         "FEEDBK",
@@ -97,6 +135,21 @@ mod tests {
     #[test]
     fn declaration_is_valid() {
         DESC.validate().unwrap();
+    }
+
+    #[test]
+    fn declared_detents_agree_with_snap() {
+        let d = PARAMS[0].detents.expect("TIME declares its detents");
+        for beats in [
+            0.1, 0.13, 0.24, 0.49, 0.5, 0.52, 0.62, 0.76, 0.99, 1.02, 2.9, 3.95,
+        ] {
+            assert_eq!(
+                d.find(beats, 120.0),
+                snap(beats).1,
+                "{beats} beats: the label must agree with the DSP"
+            );
+        }
+        assert_eq!(d.labels[d.find(0.5, 90.0).unwrap()], "1/8");
     }
 
     #[test]

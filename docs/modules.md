@@ -100,7 +100,7 @@ back to be dropped off-thread.
 1. **Shift** is both "settings page layer" and a note modifier for chords.
    Recommend: shift = settings only; ctrl/opt = note modifiers.
 2. **Two sequencer slots per track**, not one (chord → arp needs two).
-3. **Page navigation keys**: recommend ←/→ (and shift+←/→ for the host pages).
+3. **Page navigation keys**: ~~←/→~~ superseded by numbered pages (number row, one key per slot; see "Amendments from the UX pass").
 4. **Many-choice and cyclic params use relative strip motion** (see bend 1). OK?
 5. **Is a decay/release param on page 2 acceptable?** The lab synth's DECAY was
    the most-played strip; with the host envelope it moves to the ENV page.
@@ -696,6 +696,38 @@ Proposed wording for `docs/modules.md` (lead folds in):
 - LFO telemetry words: `DIV` (3, locked division + 1, or 0) and `HZ` (4, rate in effect) added;
   `HIST` moved from 3 to 5. SYNC param removed; indices are RATE 0, SHAPE 1, SKEW 2, PHASE 3.
 - SAW params: CUTOFF 0, RES 1, ENV("SWEEP") 2, DETUNE 3. CHORD: TYPE 0, INV 1, VOICING 2, STRUM 3.
+
+# Amendments from the UX pass (numbered pages, palm rejection, detent labels)
+
+Source: `plans/ux.md`, `docs/palm-rejection.md`.
+
+1. **Numbered pages (supersedes the ←/→ map of amendments M4/M6 and open question 3).** The number
+   row is the page selector, one key per *slot*, never per loaded module: **1** shape sequencer,
+   **2** play sequencer, **3** instrument, **4** ENV, **5** colour, **6** space, **7/8/9**
+   modulators, **0** SONG, **shift+0** the master's glue. Shift+number is that page's shift layer
+   while held (shift+4 SETTINGS, shift+7/8/9 ROUTING). An empty slot is a blank page naming what
+   fits. A module with several pages (none have, since four-params) would step through them on a
+   repeated press. For a module with no host envelope SETTINGS is an ordinary page on **4**.
+   Pages are found by slot (`Session::number_pages`), so module authors change nothing.
+   ←/→ stay as secondary ring stepping; Up/Down and shift+←/→ are removed.
+2. **Modulation shortcut re-homed**: hold 7/8/9 + touch any strip aims modulator 1/2/3 there (was
+   hold 1/2/3); the page turn waits for the key release and only happens if no touch used the key
+   (a tap = go to the page; a filled-but-unused modulator gets its pages on first visit).
+3. **`ParamDesc::detents` (contract change, additive)**: `Option<&'static Detents>` with
+   `Detents { labels, beats: &[f64], capture: f32, domain: DetentDomain::{Beats, RateHz} }`,
+   declared with `ParamDesc::...with_detents(&DETENTS)`. It is a *display and haptic hint*: the
+   module's own DSP still does the locking, the table only has to agree with it (the delay's test
+   checks it against `snap`). `RateHz` means the param is a rate and a detent is the rate at which
+   one cycle lasts `beats` at the current tempo (the LFO's RATE); `Beats` is a length (delay
+   TIME). `validate` requires a continuous param, one label per division, capture > 1. The strip
+   shows the label ("1/4") instead of the number while the value is on a detent, draws a tick per
+   detent, and the session counts a haptic click on catching one (same counter and `--haptics`
+   flag as stepped params). **LFO**: add `.with_detents(&DETENTS)` to RATE once `lfo-tweaks` is
+   merged, with `static DETENTS: Detents = Detents { labels: &DIVS, beats: &DIV_BEATS, capture:
+   CAPTURE, domain: DetentDomain::RateHz }` (its `DIV_BEATS` is already `f64`); new detents then
+   label themselves.
+4. **Palm rejection** is a session filter on the touch frames (`oqo::palm`, `--palm`); the
+   `Touch` boundary type is unchanged (its `major` axis is what separates palms from fingers).
 
 # 12. Prior art and what was borrowed
 

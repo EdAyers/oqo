@@ -59,6 +59,62 @@ pub enum Smoothing {
     Snap,
 }
 
+/// What the plain value of a param with [`Detents`] measures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DetentDomain {
+    /// A length in beats (a delay time): a detent sits at its length.
+    Beats,
+    /// A rate in Hz (an LFO rate): a detent is the rate at which one cycle is its length in
+    /// beats, at the current tempo.
+    RateHz,
+}
+
+/// A hint that a continuous param has magnetic detents at musical divisions, so the screen
+/// can say "1/4" on the strip when the value is caught and the surface can click. It
+/// describes what the *module* does (the module's own DSP does the locking; this table only
+/// has to agree with it), and it is plain data like everything in the descriptor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Detents {
+    /// What the strip says on a detent (`"1/4"`), one per entry of `beats`.
+    pub labels: &'static [&'static str],
+    /// The length of each division in beats (quarter notes).
+    pub beats: &'static [f64],
+    /// A value within this ratio (> 1, e.g. 1.035) of a division counts as on it.
+    pub capture: f32,
+    pub domain: DetentDomain,
+}
+
+impl Detents {
+    /// The detent a plain value is on at `bpm`, if any (the nearest one in log distance).
+    pub fn find(&self, plain: f32, bpm: f32) -> Option<usize> {
+        let plain = plain as f64;
+        let bpm = bpm.max(1.0) as f64;
+        let cap = (self.capture as f64).ln();
+        let mut best: Option<(usize, f64)> = None;
+        for (i, &b) in self.beats.iter().enumerate() {
+            let ratio = match self.domain {
+                DetentDomain::Beats => plain / b,
+                DetentDomain::RateHz => plain / (bpm / 60.0 / b),
+            };
+            let d = ratio.ln().abs();
+            if d < cap && best.is_none_or(|(_, bd)| d < bd) {
+                best = Some((i, d));
+            }
+        }
+        best.map(|(i, _)| i)
+    }
+
+    /// The plain value of detent `i` at `bpm`.
+    pub fn plain(&self, i: usize, bpm: f32) -> f32 {
+        let b = self.beats[i.min(self.beats.len() - 1)];
+        match self.domain {
+            DetentDomain::Beats => b as f32,
+            DetentDomain::RateHz => (bpm.max(1.0) as f64 / 60.0 / b) as f32,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ParamDesc {
     /// Stable identifier used by presets, saved projects and motion lanes.
@@ -73,6 +129,9 @@ pub struct ParamDesc {
     pub smoothing: Smoothing,
     /// May a modulator target this param? (stepped: false by default)
     pub modulatable: bool,
+    /// Detents at musical divisions, for the screen label and the haptic click (display
+    /// only; the module's DSP does the locking). `None` for nearly every param.
+    pub detents: Option<&'static Detents>,
 }
 
 impl ParamDesc {
@@ -93,6 +152,7 @@ impl ParamDesc {
             default,
             smoothing: Smoothing::Ms(5.0),
             modulatable: true,
+            detents: None,
         }
     }
     pub const fn bipolar(
@@ -110,6 +170,7 @@ impl ParamDesc {
             default: 0.0,
             smoothing: Smoothing::Ms(5.0),
             modulatable: true,
+            detents: None,
         }
     }
     pub const fn cyclic(id: &'static str, name: &'static str, period: f32, unit: Unit) -> Self {
@@ -121,6 +182,7 @@ impl ParamDesc {
             default: 0.0,
             smoothing: Smoothing::Ms(5.0),
             modulatable: true,
+            detents: None,
         }
     }
     pub const fn stepped(
@@ -137,6 +199,7 @@ impl ParamDesc {
             default: default as f32,
             smoothing: Smoothing::Snap,
             modulatable: false,
+            detents: None,
         }
     }
     pub const fn with_smoothing(mut self, s: Smoothing) -> Self {
@@ -145,6 +208,11 @@ impl ParamDesc {
     }
     pub const fn with_modulatable(mut self, m: bool) -> Self {
         self.modulatable = m;
+        self
+    }
+    /// Declares the detents the module's DSP snaps to (see [`Detents`]).
+    pub const fn with_detents(mut self, d: &'static Detents) -> Self {
+        self.detents = Some(d);
         self
     }
 
@@ -251,6 +319,34 @@ mod tests {
     const FINE: ParamDesc = ParamDesc::bipolar("fine", "FINE", 50.0, Curve::Linear, Unit::Cents);
     const PH: ParamDesc = ParamDesc::cyclic("phase", "PHASE", 360.0, Unit::None);
     const SH: ParamDesc = ParamDesc::stepped("shape", "SHAPE", &["SIN", "TRI", "SAW", "SQR"], 0);
+
+    static DIVS: Detents = Detents {
+        labels: &["1/2", "1/4", "1/8"],
+        beats: &[2.0, 1.0, 0.5],
+        capture: 1.1,
+        domain: DetentDomain::RateHz,
+    };
+
+    #[test]
+    fn detents_are_found_by_beats_or_by_rate_at_the_tempo() {
+        // RATE in Hz: at 120 BPM a 1/4 cycle is 2 Hz, a 1/8 4 Hz; at 60 BPM 1 Hz and 2 Hz
+        assert_eq!(DIVS.find(2.0, 120.0), Some(1));
+        assert_eq!(DIVS.find(2.1, 120.0), Some(1));
+        assert_eq!(DIVS.find(4.0, 120.0), Some(2));
+        assert_eq!(DIVS.find(2.0, 60.0), Some(2));
+        assert_eq!(DIVS.find(3.0, 120.0), None, "between divisions it is free");
+        assert!((DIVS.plain(1, 120.0) - 2.0).abs() < 1e-6);
+        let beats = Detents {
+            domain: DetentDomain::Beats,
+            ..DIVS
+        };
+        assert_eq!(
+            beats.find(0.51, 77.0),
+            Some(2),
+            "beats do not depend on tempo"
+        );
+        assert_eq!(beats.plain(0, 77.0), 2.0);
+    }
 
     #[test]
     fn round_trips() {

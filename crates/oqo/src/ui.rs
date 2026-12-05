@@ -461,7 +461,14 @@ fn build_inner(
                     Some(m) => s
                         .target(m)
                         .map_or("OFF".to_string(), |t| format!("{} {}", t.module, t.name)),
-                    None => format_value(d, shown),
+                    None => match d
+                        .detents
+                        .and_then(|dt| dt.find(shown, s.bpm()).map(|i| dt.labels[i]))
+                    {
+                        // on a detent: its name ("1/4"), not the number
+                        Some(label) => label.to_string(),
+                        None => format_value(d, shown),
+                    },
                 };
                 put(
                     &mut cells,
@@ -471,6 +478,13 @@ fn build_inner(
                     if active { 1.0 } else { 0.55 },
                 );
                 let eff_norm = eff.map(|e| d.to_norm(e));
+                // detents: a tick on the strip at each, the caught one long
+                let caught = d.detents.and_then(|dt| dt.find(shown, s.bpm()));
+                let ticks: Vec<(f32, bool)> = d.detents.map_or(Vec::new(), |dt| {
+                    (0..dt.labels.len())
+                        .map(|k| (d.to_norm(dt.plain(k, s.bpm())), caught == Some(k)))
+                        .collect()
+                });
                 bar(
                     &mut cells,
                     (x0 + 1, BAR_ROW, w - 2, BAR_H),
@@ -478,6 +492,7 @@ fn build_inner(
                     norm,
                     active,
                     eff_norm,
+                    &ticks,
                 );
             }
             None => bar_empty(&mut cells, (x0 + 1, BAR_ROW, w - 2, BAR_H)),
@@ -702,7 +717,15 @@ fn dots(cells: &mut [Cell], (x0, y0, w, h): Rect, f: impl Fn(i32, i32) -> Option
 
 /// A strip: fills from the bottom to the value (bipolar: from the centre,
 /// with a centre mark). Stepped params show their zones as notches.
-fn bar(cells: &mut [Cell], rect: Rect, d: &ParamDesc, v: f32, active: bool, eff: Option<f32>) {
+fn bar(
+    cells: &mut [Cell],
+    rect: Rect,
+    d: &ParamDesc,
+    v: f32,
+    active: bool,
+    eff: Option<f32>,
+    ticks: &[(f32, bool)],
+) {
     let (_, _, w, h) = rect;
     let total = (h * 4) as i32;
     let top = ((1.0 - v.clamp(0.0, 1.0)) * total as f32) as i32;
@@ -739,7 +762,14 @@ fn bar(cells: &mut [Cell], rect: Rect, d: &ParamDesc, v: f32, active: bool, eff:
         };
         let frame = px == 0 || px == (w * 2) as i32 - 1;
         let notch = steps > 1 && px < 3 && py % (total / steps).max(1) == 0;
-        if on_edge {
+        // a detent: a short tick on the left edge, long and bright while it is caught
+        let tick = ticks.iter().find_map(|&(n, caught)| {
+            let ty = ((1.0 - n.clamp(0.0, 1.0)) * (total - 1) as f32) as i32;
+            (py == ty && px < if caught { 9 } else { 4 }).then_some(caught)
+        });
+        if let Some(caught) = tick {
+            Some(if caught { 1.0 } else { 0.5 })
+        } else if on_edge {
             Some(1.0)
         } else if inside && (px + py) % 2 == 0 {
             Some(base)

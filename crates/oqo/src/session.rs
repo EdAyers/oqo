@@ -332,8 +332,10 @@ pub struct Session {
     fingers: Vec<Finger>,
     /// Strips (0..4) a finger is on right now.
     pub strip_active: [bool; STRIPS],
-    /// Stepped param crossed a step this frame (haptic click), counted.
+    /// Stepped param crossed a step, or a param with detents caught one (haptic click), counted.
     pub clicks: u64,
+    /// The detent each param with [`oqo_module::Detents`] is on, to click when one is caught.
+    detent_at: Vec<(Slot, u16, Option<usize>)>,
     pub last_t: Nanos,
     pub n_touch_frames: u64,
     pub n_keys: u64,
@@ -407,6 +409,7 @@ impl Session {
             fingers: Vec::new(),
             strip_active: [false; STRIPS],
             clicks: 0,
+            detent_at: Vec::new(),
             last_t: Nanos(0),
             n_touch_frames: 0,
             n_keys: 0,
@@ -806,8 +809,7 @@ impl Session {
 
     fn set_norm(&mut self, slot: Slot, param: u16, norm: f32, out: &mut Vec<Command>) {
         let d = self.desc_of(slot, param);
-        let (bank, sent) = self.bank(slot);
-        bank[param as usize] = norm;
+        self.bank(slot).0[param as usize] = norm;
         // stepped params send the quantised value, and only when the step changes
         let q = match d.kind {
             ParamKind::Stepped { labels } => {
@@ -816,6 +818,26 @@ impl Session {
             }
             _ => norm,
         };
+        // a detent caught (entering one, or moving to the next) clicks, even between sends
+        let hit = d.detents.map(|dt| {
+            let tempo = HOST_PARAMS[TEMPO].to_plain(self.host_norm[TEMPO]);
+            dt.find(d.to_plain(norm), tempo)
+        });
+        if let Some(now) = hit {
+            let at = self
+                .detent_at
+                .iter()
+                .position(|(s, p, _)| *s == slot && *p == param);
+            let before = at.and_then(|i| self.detent_at[i].2);
+            match at {
+                Some(i) => self.detent_at[i].2 = now,
+                None => self.detent_at.push((slot, param, now)),
+            }
+            if now.is_some() && now != before {
+                self.clicks += 1;
+            }
+        }
+        let sent = self.bank(slot).1;
         if sent[param as usize] == q {
             return;
         }
@@ -1185,6 +1207,7 @@ impl Session {
         self.fingers.clear();
         self.picker = None;
         self.strip_active = [false; STRIPS];
+        self.detent_at.clear();
         self.rebuild();
         // land on the slot's first page (an emptied slot is its blank page)
         if let Some(i) = self.pages.iter().position(|p| p.slot == slot) {
@@ -1269,6 +1292,11 @@ impl Session {
             .iter()
             .position(|&x| x == c)
             .unwrap_or(0)
+    }
+
+    /// The tempo, in BPM.
+    pub fn bpm(&self) -> f32 {
+        HOST_PARAMS[TEMPO].to_plain(self.host_norm[TEMPO])
     }
 
     /// Base value (normalised) of a param on any page.

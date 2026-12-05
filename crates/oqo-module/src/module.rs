@@ -152,6 +152,19 @@ impl ModuleDesc {
             if !ok {
                 return err(format!("bad range/default on {}", p.id));
             }
+            if let Some(d) = p.detents {
+                let fine = matches!(p.kind, ParamKind::Continuous { .. })
+                    && !d.labels.is_empty()
+                    && d.labels.len() == d.beats.len()
+                    && d.beats.iter().all(|&b| b > 0.0)
+                    && d.capture > 1.0;
+                if !fine {
+                    return err(format!(
+                        "bad detents on {}: continuous params only, one label per division, capture > 1",
+                        p.id
+                    ));
+                }
+            }
         }
         for pg in self.pages {
             if pg.params.is_empty() || pg.params.len() > PAGE_PARAMS {
