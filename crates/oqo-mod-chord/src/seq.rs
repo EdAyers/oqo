@@ -1,7 +1,8 @@
 use crate::desc::MAX_STRUM;
 use crate::{p, tel};
 use oqo_module::{
-    ActionEvent, EventSink, Mods, NoteEvent, NoteMsg, ParamBlock, ProcessCtx, Sequencer, Telemetry,
+    ActionEvent, EventSink, Mods, NoteEvent, NoteId, NoteMsg, ParamBlock, ProcessCtx, Sequencer,
+    Telemetry,
 };
 
 /// Most notes in a chord (9TH = 5; inversions and voicings never add notes).
@@ -10,15 +11,38 @@ pub const MAX_NOTES: usize = 6;
 const HELD: usize = 16;
 /// Strummed notes waiting for their time.
 const PENDING: usize = 32;
+/// Child ids per key (a NoteId has 16). A chord uses at most MAX_NOTES at once.
+const SLOTS: usize = 16;
 
 #[derive(Clone, Copy)]
 struct Held {
     /// The key's note id; 0 = free slot.
     id: u64,
-    n: u8,
-    /// Bit i set once child i's On has gone out.
-    started: u8,
+    degree: i16,
+    chroma: i8,
+    velocity: f32,
+    mods: Mods,
+    /// The shape (size, sus, inv, voicing) the sounding notes were built from.
+    shape: u32,
+    /// Child slot (the id's low nibble) -> degree it plays.
+    deg: [i16; SLOTS],
+    /// Bit s set: slot s is in use (sounding or waiting in `pending`).
+    used: u16,
+    /// Bit s set once slot s's On has gone out.
+    started: u16,
 }
+
+const NO_HELD: Held = Held {
+    id: 0,
+    degree: 0,
+    chroma: 0,
+    velocity: 0.0,
+    mods: Mods(0),
+    shape: 0,
+    deg: [0; SLOTS],
+    used: 0,
+    started: 0,
+};
 
 #[derive(Clone, Copy)]
 struct Pending {
@@ -86,15 +110,119 @@ pub fn stack(
     (d, n)
 }
 
+fn shape_key(params: &ParamBlock) -> u32 {
+    (params.index(p::SIZE) as u32)
+        | (params.index(p::SUS) as u32) << 8
+        | (params.index(p::INV) as u32) << 16
+        | (params.index(p::VOICING) as u32) << 24
+}
+
+fn shape_stack(params: &ParamBlock, mods: Mods, octave: i16) -> ([i16; MAX_NOTES], usize) {
+    let sus = if mods.has(Mods::OPT) {
+        2
+    } else {
+        params.index(p::SUS)
+    };
+    stack(
+        params.index(p::SIZE),
+        sus,
+        params.index(p::INV),
+        params.index(p::VOICING),
+        mods.has(Mods::CTRL),
+        octave,
+    )
+}
+
+fn publish(tel: &mut Telemetry, root: i16, d: &[i16; MAX_NOTES], n: usize, chords: u32) {
+    tel.words[tel::ROOT] = root as f32;
+    tel.words[tel::COUNT] = n as f32;
+    tel.words[tel::CHORDS] = (chords & 0xff_ffff) as f32;
+    for (i, w) in tel.words[tel::DEGREES..tel::DEGREES + MAX_NOTES]
+        .iter_mut()
+        .enumerate()
+    {
+        *w = if i < n { (root + d[i]) as f32 } else { 0.0 };
+    }
+}
+
 impl ChordSeq {
+    /// Held keys whose chord params changed: notes that left the chord end,
+    /// notes that joined start (at the block start, no strum), common tones are
+    /// left sounding. Each note keeps its child id for as long as it sounds.
+    fn revoice(
+        &mut self,
+        params: &ParamBlock,
+        octave: i16,
+        out: &mut EventSink,
+        tel: &mut Telemetry,
+    ) {
+        let key = shape_key(params);
+        for h in self.held.iter_mut().filter(|h| h.id != 0 && h.shape != key) {
+            h.shape = key;
+            let (d, n) = shape_stack(params, h.mods, octave);
+            let mut keep = 0u16; // slots matched by a note of the new chord
+            let mut fresh = [true; MAX_NOTES]; // new notes with no sounding twin
+            for (i, step) in d[..n].iter().enumerate() {
+                let want = h.degree + step;
+                if let Some(s) =
+                    (0..SLOTS).find(|&s| h.used & !keep & (1 << s) != 0 && h.deg[s] == want)
+                {
+                    keep |= 1 << s;
+                    fresh[i] = false;
+                }
+            }
+            let gone = h.used & !keep;
+            for s in 0..SLOTS {
+                if gone & (1 << s) == 0 {
+                    continue;
+                }
+                let id = NoteId(h.id).child(s as u8);
+                if h.started & (1 << s) != 0 {
+                    out.push(NoteEvent {
+                        offset: 0,
+                        msg: NoteMsg::Off { id },
+                    });
+                } else {
+                    // still waiting in a strum: it never starts
+                    for q in self.pending.iter_mut() {
+                        if q.used && q.parent == h.id && q.child as usize == s {
+                            q.used = false;
+                        }
+                    }
+                }
+            }
+            h.used = keep;
+            h.started &= keep;
+            for (i, step) in d[..n].iter().enumerate() {
+                if !fresh[i] {
+                    continue;
+                }
+                let Some(s) = (0..SLOTS).find(|&s| h.used & (1 << s) == 0) else {
+                    continue;
+                };
+                h.used |= 1 << s;
+                h.started |= 1 << s;
+                h.deg[s] = h.degree + step;
+                out.push(NoteEvent {
+                    offset: 0,
+                    msg: NoteMsg::On {
+                        id: NoteId(h.id).child(s as u8),
+                        degree: h.degree + step,
+                        chroma: h.chroma,
+                        velocity: h.velocity,
+                        mods: h.mods,
+                    },
+                });
+            }
+            self.chords += 1;
+            publish(tel, h.degree, &d, n, self.chords);
+        }
+    }
+
     pub fn new(sr: f32) -> Self {
         Self {
             sr,
-            held: [Held {
-                id: 0,
-                n: 0,
-                started: 0,
-            }; HELD],
+            held: [NO_HELD; HELD],
             pending: [Pending {
                 due: 0,
                 parent: 0,
@@ -144,6 +272,7 @@ impl Sequencer for ChordSeq {
         let pos = ctx.transport.sample_pos;
         let octave = ctx.scale.len().max(1) as i16;
         let spread = (params.get(p::STRUM).clamp(0.0, MAX_STRUM) * self.sr) as u64;
+        self.revoice(params, octave, out, tel);
         for ev in notes {
             self.flush(pos + ev.offset as u64, pos, out);
             match ev.msg {
@@ -157,27 +286,19 @@ impl Sequencer for ChordSeq {
                     let Some(slot) = self.held.iter().position(|h| h.id == 0) else {
                         continue; // more keys than the table holds: ignore the extra key
                     };
-                    let sus = if mods.has(Mods::OPT) {
-                        2
-                    } else {
-                        params.index(p::SUS)
-                    };
-                    let (d, n) = stack(
-                        params.index(p::SIZE),
-                        sus,
-                        params.index(p::INV),
-                        params.index(p::VOICING),
-                        mods.has(Mods::CTRL),
-                        octave,
-                    );
+                    let (d, n) = shape_stack(params, mods, octave);
                     // STRUM is the time the whole roll takes: n notes, n-1 gaps
                     let gap = spread / (n as u64 - 1).max(1);
-                    self.held[slot] = Held {
-                        id: id.0,
-                        n: n as u8,
-                        started: 0,
-                    };
+                    let mut h = NO_HELD;
+                    h.id = id.0;
+                    h.degree = degree;
+                    h.chroma = chroma;
+                    h.velocity = velocity;
+                    h.mods = mods;
+                    h.shape = shape_key(params);
                     for (i, step) in d[..n].iter().enumerate() {
+                        h.deg[i] = degree + step;
+                        h.used |= 1 << i;
                         let msg = NoteMsg::On {
                             id: id.child(i as u8),
                             degree: degree + step,
@@ -191,7 +312,7 @@ impl Sequencer for ChordSeq {
                                 offset: ev.offset,
                                 msg,
                             });
-                            self.held[slot].started |= 1 << i;
+                            h.started |= 1 << i;
                         } else if let Some(q) = self.pending.iter_mut().find(|q| !q.used) {
                             *q = Pending {
                                 due,
@@ -200,23 +321,18 @@ impl Sequencer for ChordSeq {
                                 msg,
                                 used: true,
                             };
+                        } else {
+                            // a full pending queue drops the note: 32 strummed notes at once
+                            h.used &= !(1 << i);
                         }
-                        // (a full pending queue drops the note: 32 strummed notes at once)
                     }
+                    self.held[slot] = h;
                     self.chords += 1;
-                    tel.words[tel::ROOT] = degree as f32;
-                    tel.words[tel::COUNT] = n as f32;
-                    tel.words[tel::CHORDS] = (self.chords & 0xff_ffff) as f32;
-                    for (i, w) in tel.words[tel::DEGREES..tel::DEGREES + MAX_NOTES]
-                        .iter_mut()
-                        .enumerate()
-                    {
-                        *w = if i < n { (degree + d[i]) as f32 } else { 0.0 };
-                    }
+                    publish(tel, degree, &d, n, self.chords);
                 }
                 NoteMsg::Off { id } => {
                     if let Some(h) = self.held.iter_mut().find(|h| h.id == id.0 && h.id != 0) {
-                        for i in 0..h.n {
+                        for i in 0..SLOTS as u8 {
                             if h.started & (1 << i) != 0 {
                                 out.push(NoteEvent {
                                     offset: ev.offset,
@@ -224,7 +340,7 @@ impl Sequencer for ChordSeq {
                                 });
                             }
                         }
-                        h.id = 0;
+                        *h = NO_HELD;
                     }
                     for q in self.pending.iter_mut().filter(|q| q.parent == id.0) {
                         q.used = false; // a strum cut short never started those notes
@@ -423,5 +539,98 @@ mod tests {
             })
             .collect();
         assert_eq!(degs, [3, 6, 7, 9], "7sus4 on degree 3");
+    }
+
+    /// Applies events to a sounding map id -> degree; panics on unbalanced ones.
+    fn apply(snd: &mut std::collections::BTreeMap<u64, i16>, evs: &[(u64, NoteMsg)]) {
+        for (_, m) in evs {
+            match m {
+                NoteMsg::On { id, degree, .. } => {
+                    assert!(snd.insert(id.0, *degree).is_none(), "double On {id:?}");
+                }
+                NoteMsg::Off { id } => {
+                    assert!(snd.remove(&id.0).is_some(), "Off without On {id:?}");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn sounding(snd: &std::collections::BTreeMap<u64, i16>) -> Vec<i16> {
+        let mut v: Vec<i16> = snd.values().copied().collect();
+        v.sort_unstable();
+        v
+    }
+
+    #[test]
+    fn sweeping_a_param_while_held_revoices_without_stuck_notes() {
+        let mut snd = std::collections::BTreeMap::new();
+        let mut c = ChordSeq::new(48_000.0);
+        let mut p = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let mut pos = 0;
+        apply(&mut snd, &run(&mut c, &p, pos, 64, &[on(5, 0)]));
+        // (param index, values to sweep through)
+        let sweeps: [(usize, &[f32]); 4] = [
+            (0, &[0.0, 2.0, 3.0, 1.0]),
+            (1, &[1.0, 2.0, 0.0]),
+            (2, &[1.0, 2.0, 3.0, 0.0]),
+            (3, &[1.0, 2.0, 0.0]),
+        ];
+        for (k, vals) in sweeps {
+            for &v in vals {
+                p[k] = v;
+                pos += 64;
+                let before = sounding(&snd);
+                let evs = run(&mut c, &p, pos, 64, &[]);
+                apply(&mut snd, &evs);
+                let (d, n) = stack(
+                    p[0] as usize,
+                    p[1] as usize,
+                    p[2] as usize,
+                    p[3] as usize,
+                    false,
+                    7,
+                );
+                let mut want: Vec<i16> = d[..n].iter().map(|x| x + 3).collect();
+                want.sort_unstable();
+                assert_eq!(sounding(&snd), want, "param {k} = {v}");
+                // common tones are never retriggered
+                for (_, m) in &evs {
+                    if let NoteMsg::On { degree, .. } = m {
+                        assert!(!before.contains(degree), "retriggered {degree}");
+                    }
+                }
+                // an unchanged block is silent
+                pos += 64;
+                assert!(run(&mut c, &p, pos, 64, &[]).is_empty());
+            }
+        }
+        pos += 64;
+        apply(&mut snd, &run(&mut c, &p, pos, 64, &[off(5, 0)]));
+        assert!(snd.is_empty(), "stuck notes: {snd:?}");
+    }
+
+    #[test]
+    fn joining_notes_skip_the_strum_and_a_waiting_strum_note_can_leave() {
+        let mut c = ChordSeq::new(48_000.0);
+        let mut p = [1.0, 0.0, 0.0, 0.0, 0.1];
+        let mut snd = std::collections::BTreeMap::new();
+        apply(&mut snd, &run(&mut c, &p, 0, 64, &[on(1, 0)]));
+        assert_eq!(snd.len(), 1, "only the first note so far");
+        p[0] = 3.0; // 9th while the strum is still waiting
+        let evs = run(&mut c, &p, 64, 64, &[]);
+        assert!(
+            evs.iter().all(|(t, _)| *t == 64),
+            "joiners at once: {evs:?}"
+        );
+        apply(&mut snd, &evs);
+        p[0] = 0.0; // dyad: 5 notes down to 2; waiting notes must never start
+        apply(&mut snd, &run(&mut c, &p, 128, 64, &[]));
+        for b in 3..400u64 {
+            apply(&mut snd, &run(&mut c, &p, b * 64, 64, &[]));
+        }
+        assert_eq!(sounding(&snd), [3, 7]);
+        apply(&mut snd, &run(&mut c, &p, 400 * 64, 64, &[off(1, 0)]));
+        assert!(snd.is_empty());
     }
 }
