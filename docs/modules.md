@@ -573,6 +573,43 @@ disagree.
 10. `NoteMsg` stream into the engine is bounded at 64 events per sub-block (a block of commands
     that land together, e.g. a huge replay chord, drops the rest and counts them).
 
+# Amendments from M5 (modulation)
+
+Source: `plans/modulation.md`; design in `plans/roadmap.md` "Modulation". Routing is host-owned (ROUTING = shift layer of each modulator page, TARGET + DEPTH are host params); this **replaces the MOD page of depths in §4** and "depth not recordable".
+
+1. **§3/§4 host params 11 → 17**: `mod1..3.target` (stepped, 64 labels: choice 0 = OFF, choice `k` =
+   entry `k-1` of that slot's target table) and `mod1..3.depth` (bipolar ±1, **not modulatable**).
+   Host pages: `ROUTING` per modulator (`host_params::ROUTING_PAGES`) = the shift layer of that
+   modulator's pages. Replaces "a MOD page with depth strips" in §4.
+2. **§7 modulation as built**: `Command::SetMod` is sugar over the two host params (the engine
+   looks the target up in the table); `Slot::Modulator(i)` addresses a modulator's own params and
+   actions. The engine runs `run_mods` at the first block of every 64-frame cell: highest slot
+   first, `process(frames = 64, notes = [], sidechain = None, actions since the last cell)`, the
+   value clamped to the polarity range (NaN → 0), added as `depth × value` in normalised units to
+   the target's base after smoothing (then clamp/wrap), and the param ramps from the previous
+   cell's end value to the new one over the cell.
+3. **§7 "not another modulator's params" relaxed**: slot j may target params of slots i < j. The
+   target table (`oqo_engine::targets`) is, in order: shape/play sequencer params, instrument
+   params, ENV a/d/s/r, GLIDE, then lower modulators' params; stepped params are never targets;
+   at most 63 entries.
+4. **Engine API**: `Engine::set_modulator(slot, entry, seed)` (control thread, before running;
+   seed per track and slot); a slot with a module but TARGET OFF is not evaluated. `Swap` is still
+   M6.
+5. **Telemetry/snapshot**: `Shared.modu[3]`, `mod_params[3]`, `mod_values`; `Snapshot.mods: [ModSnapshot; 3]`
+   (telemetry, effective params, value); the effective-param cell grew from 32 to 40 words (host
+   params cell = 24 words). `Unit::Degrees` added.
+6. **View**: the host owns row 0 of a modulator's stage (target, depth, `shift: ROUTING`); the
+   module's `View` gets the stage minus that row. No `ViewCtx` change. §13.7's scrolling trace
+   became "a pure function of params + telemetry (value, phase, last 8 random draws) + tempo".
+7. **§13.7 as built**: params RATE, SYNC (8 choices), SHAPE (6), SKEW, PHASE; pages WAVE and PHASE;
+   action RETRIG; telemetry value, phase, draw counter, 8 draws.
+8. **Surface**: hold 1/2/3 + strip, grave toggles the picker mode, Space is the dice while the
+   picker is open, Space on a modulator page clicks its action, ←/→ on ROUTING returns to the
+   modulator. `Session` is still a pure function of the log (the picker's dice is a seeded xorshift).
+9. **Authoring/harness (§9 "checkable")**: modulator checks `range moves params chunks determinism
+   realtime cpu view`; modulators must be called with any 1..=64 frames and advance by `ctx.frames`;
+   harness exposes `modulator::drive` for tests.
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless

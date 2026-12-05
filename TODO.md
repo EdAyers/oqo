@@ -14,11 +14,13 @@ their track file and the lead copies them here on merge.
 - [ ] MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
 - [x] M4: clock + SONG page (tempo strip, tap tempo, key, scale), two sequencer slots, `chord` + `arp` modules, sequencer harness + template.
 - [x] Ed tried M4: sounds great.
-- [ ] Chord: re-voice sounding notes live when params change (Ed nit).
+- [x] Chord: re-voices sounding notes live when params change.
 - [ ] Arp first-note lag: tune later (key-sync vs quantise, see what other arps do).
 - [ ] Trackpad click as the module action (Space is a stand-in).
 - [ ] Force-release a sequencer slot's sounding notes on swap (M6).
-- [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
+- [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
+- [ ] Ed: try M5 (wobble bass, unplanned modulation, re-aim mid-performance, map vs list), see Try it in `plans/modulation.md`.
+- [ ] Footer hint line truncated at 1280 wide ("space cl…").
 - [ ] M6: effect slots + click-free swaps.
 - [ ] M7: module picker.
 
