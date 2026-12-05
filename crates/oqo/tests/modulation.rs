@@ -177,3 +177,70 @@ fn the_target_and_depth_are_host_params_so_set_mod_is_just_sugar() {
     let (f, share) = wobble(&l);
     assert!((f - 4.0).abs() < 0.2 && share > 0.4, "{f} {share}");
 }
+
+// ---------------------------------------------------------------- the replay fixture
+
+use oqo::replay::{self, Options};
+use oqo_io::InputEvent;
+use std::path::Path;
+
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/modulation.jsonl"
+);
+
+fn wobble_track() -> oqo::Track {
+    let lfo = &oqo_mod_lfo::ENTRY;
+    oqo::Track::new(&oqo::DEFAULT_MODULE).with_mods([Some(lfo), Some(lfo), Some(lfo)])
+}
+
+fn replay_wobble(chunk: usize) -> replay::Replay {
+    let events: Vec<InputEvent> = oqo::load_log(Path::new(FIXTURE)).unwrap();
+    replay::run_track(
+        &events,
+        &wobble_track(),
+        SR,
+        &Options {
+            chunk,
+            snap_every: None,
+        },
+    )
+}
+
+#[test]
+fn wobble_fixture_matches_generator() {
+    assert!(
+        std::fs::read(FIXTURE).unwrap() == oqo::demo::to_jsonl(&oqo::demo::mod_events()),
+        "fixture is stale: regenerate with `cargo run -p oqo -- synth {FIXTURE} --mod`"
+    );
+}
+
+/// The wobble bass built with the shortcut: hold 1 + touch CUTOFF, DEPTH +0.5, SYNC 1/8
+/// on the LFO's page, a held note. At 120 BPM a 1/8 note is 0.25 s, so the cutoff goes
+/// round 4 times a second; the brightness of the rendered audio must wobble at 4 Hz.
+#[test]
+fn the_shortcut_built_wobble_bass_wobbles_at_the_lfo_rate() {
+    let rp = replay_wobble(256);
+    let st = stats(&rp.left);
+    assert_eq!((st.nan, st.denormal), (0, 0));
+    assert!(st.peak > 0.05 && st.peak < 0.95, "peak {}", st.peak);
+    assert_eq!(rp.dropped, (0, 0));
+    // the note starts at 2.2 s of audio (2.3 s of log, which starts at 0.1 s); LFO 2 joins
+    // at 4.3 s. Look at 2.7..4.2 s: cutoff only, 6 cycles.
+    let x = &rp.left[(2.7 * SR as f32) as usize..(4.2 * SR as f32) as usize];
+    let (series, rate) = brightness_series(x, SR, 0.01, 0.02);
+    let (f, share) = dominant_rate(&series, rate, 0.5, 12.0);
+    assert!(
+        (f - 4.0).abs() < 0.25 && share > 0.3,
+        "brightness wobbles at {f:.2} Hz (share {share:.2}); a 1/8 note at 120 BPM is 4 Hz"
+    );
+    // callback size does not matter, down to single frames
+    for chunk in [1, 64, 1000] {
+        assert!(replay_wobble(chunk).left == rp.left, "chunk {chunk}");
+    }
+}
+
+#[test]
+fn replaying_the_wobble_session_twice_gives_the_same_samples() {
+    assert!(replay_wobble(256).left == replay_wobble(256).left);
+}

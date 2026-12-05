@@ -328,11 +328,18 @@ fn build_inner(
                     if active { 1.0 } else { 0.7 },
                 );
                 let shown = eff.unwrap_or_else(|| d.to_plain(norm));
+                // a TARGET strip says what it is aimed at, not "T7"
+                let text = match is_routing(pg).filter(|_| i == 0) {
+                    Some(m) => s
+                        .target(m)
+                        .map_or("OFF".to_string(), |t| format!("{} {}", t.module, t.name)),
+                    None => format_value(d, shown),
+                };
                 put(
                     &mut cells,
                     x0 + 1,
                     VALUE_ROW,
-                    &format_value(d, shown),
+                    &text,
                     if active { 1.0 } else { 0.55 },
                 );
                 let eff_norm = eff.map(|e| d.to_norm(e));

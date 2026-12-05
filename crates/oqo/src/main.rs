@@ -8,7 +8,7 @@
 //!          --picker map|list (the modulation target picker; the grave key toggles it live)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
-//!   oqo synth <out.jsonl> [--seq]    write the deterministic demo session (the test fixture); --seq: the chord > arp one
+//!   oqo synth <out.jsonl> [--seq|--mod]  write the deterministic demo session (the test fixture); --seq: the chord > arp one, --mod: the wobble bass
 //!   oqo modules                      list the registered modules
 //!   oqo unlock                       re-couple the cursor (panic button)
 
@@ -79,9 +79,14 @@ fn main() {
 
 fn cmd_synth(a: &mut Args) -> Result<(), String> {
     let seq = a.flag("--seq");
-    let out = a.0.first().ok_or("usage: synth <out.jsonl> [--seq]")?;
+    let modu = a.flag("--mod");
+    let out =
+        a.0.first()
+            .ok_or("usage: synth <out.jsonl> [--seq|--mod]")?;
     let evs = if seq {
         demo::seq_events()
+    } else if modu {
+        demo::mod_events()
     } else {
         demo::events()
     };

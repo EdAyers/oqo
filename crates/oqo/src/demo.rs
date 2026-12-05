@@ -169,6 +169,38 @@ pub fn seq_events() -> Vec<InputEvent> {
     b.evs
 }
 
+/// The wobble-bass session (~8 s), for a track with the default modulators (`lfo` x3)
+/// on the saw: hold 1 and touch CUTOFF (LFO 1 aims there and the screen lands on its
+/// ROUTING), set DEPTH, go to the LFO's page and set SYNC to 1/8 (4 Hz at 120 BPM), raise
+/// ENV SUSTAIN, play a held bass note; mid-note hold 2 and touch RES (LFO 2 joins, a free
+/// 2 Hz wobble on the resonance) while LFO 1 keeps wobbling the cutoff.
+pub fn mod_events() -> Vec<InputEvent> {
+    let mut b = Builder::default();
+    // hold 1 + touch strip 0 (CUTOFF): LFO 1 -> CUTOFF; ROUTING shows
+    b.key(100.0, Key::Digit1, true);
+    b.drag(200.0, 150.0, &[(1, 0.1, 0.5)], &[(1, 0.1, 0.5)]);
+    b.key(500.0, Key::Digit1, false);
+    // DEPTH (strip 1) to +0.5
+    b.drag(700.0, 150.0, &[(2, 0.35, 0.72)], &[(2, 0.35, 0.72)]);
+    // the LFO's WAVE page: SYNC (strip 1) zone 4 = 1/8
+    b.tap(1100.0, Key::Right, 30.0);
+    b.drag(1300.0, 150.0, &[(3, 0.35, 0.553)], &[(3, 0.35, 0.553)]);
+    // ENV: SUSTAIN (strip 2) full, so the held note does not die away
+    b.tap(1700.0, Key::Left, 30.0);
+    b.drag(1900.0, 150.0, &[(4, 0.6, 0.95)], &[(4, 0.6, 0.95)]);
+    // the bass note
+    b.key(2300.0, Key::Z, true);
+    // back to the FILTER page, hold 2 and touch RES (strip 1): LFO 2 joins
+    b.tap(3200.0, Key::Left, 30.0);
+    b.tap(3300.0, Key::Left, 30.0);
+    b.key(4400.0, Key::Digit2, true);
+    b.drag(4500.0, 150.0, &[(5, 0.35, 0.5)], &[(5, 0.35, 0.5)]);
+    b.key(4800.0, Key::Digit2, false);
+    b.key(7000.0, Key::Z, false);
+    b.evs.sort_by_key(|e| e.t().0);
+    b.evs
+}
+
 pub fn to_jsonl(evs: &[InputEvent]) -> Vec<u8> {
     let mut w = LogWriter::new(Vec::new()).unwrap();
     for e in evs {

@@ -341,7 +341,7 @@ pub fn routing_stage(c: &mut dyn Canvas, r: &RoutingInfo) {
         0.55,
     );
     // depth: bipolar bar from the centre
-    let (cx, dy) = (w / 2, h - 10);
+    let (cx, dy) = (w / 2, h - 13);
     let reach = ((w / 2 - 12) as f32 * r.depth.clamp(-1.0, 1.0)) as i32;
     for x in (cx.min(cx + reach))..=(cx.max(cx + reach)) {
         for k in 0..3 {
@@ -353,7 +353,7 @@ pub fn routing_stage(c: &mut dyn Canvas, r: &RoutingInfo) {
     }
     c.text(
         (cx as usize / 2).saturating_sub(5),
-        ch - 3,
+        ch - 2,
         &format!("DEPTH {:+.2}", r.depth),
         0.6,
     );
