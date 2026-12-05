@@ -130,7 +130,7 @@ fn every_slot_kind_opens_with_the_right_cards() {
             &[Some("SAW"), Some("FM"), Some("PLAITS")],
         ),
         (Key::Digit5, false, &[None, Some("DRIVE")]),
-        (Key::Digit6, false, &[None, Some("DELAY")]),
+        (Key::Digit6, false, &[None, Some("DELAY"), Some("REVERB")]),
         (Key::Digit7, false, &[None, Some("LFO")]),
         (Key::Digit8, false, &[None, Some("LFO")]),
         (Key::Digit0, true, &[None, Some("GLUE")]),
@@ -163,7 +163,7 @@ fn touching_an_empty_slots_page_opens_its_picker_and_the_finger_steers_it() {
     let mut s = session(&t);
     let mut b = Builder::default();
     tap(&mut b, 0.0, Key::Digit6);
-    b.path(100.0, 1, &[(0.0, DRIVE_X, 0.5), (400.0, DRIVE_X, 0.5)]);
+    b.path(100.0, 1, &[(0.0, 0.5, 0.5), (400.0, 0.5, 0.5)]);
     let cmds = run(&mut s, &b.evs[..2]); // key down/up
     assert!(cmds.is_empty());
     let first_frame = b

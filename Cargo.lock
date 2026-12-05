@@ -1609,6 +1609,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-mod-reverb"
+version = "0.0.0"
+dependencies = [
+ "oqo-engine",
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-mod-saw"
 version = "0.0.0"
 dependencies = [
@@ -1661,6 +1669,7 @@ dependencies = [
  "oqo-mod-glue",
  "oqo-mod-lfo",
  "oqo-mod-plaits",
+ "oqo-mod-reverb",
  "oqo-mod-saw",
  "oqo-module",
 ]

@@ -15,6 +15,7 @@ pub static REGISTRY: &[&ModuleEntry] = &[
     &oqo_mod_delay::ENTRY,
     &oqo_mod_glue::ENTRY,
     &oqo_mod_plaits::ENTRY,
+    &oqo_mod_reverb::ENTRY,
     // new-module:entries
 ];
 

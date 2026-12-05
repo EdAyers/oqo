@@ -196,7 +196,7 @@ fn the_picker_swaps_modules_live_and_everything_comes_back_to_be_freed_off_the_a
     pick(&mut b, 300.0, Key::Digit5, 2, 0.75); // COLOUR (empty): drive in
     pick(&mut b, 900.0, Key::Digit5, 1, 0.25); // drive -> empty
     pick(&mut b, 1300.0, Key::Digit5, 2, 0.75); // drive again (empty page: press, press)
-    pick(&mut b, 1800.0, Key::Digit6, 2, 0.75); // SPACE: delay in
+    pick(&mut b, 1800.0, Key::Digit6, 2, 0.5); // SPACE: delay in (cards: empty, delay, reverb)
     b.key(2300.0, Key::LeftShift, true);
     pick(&mut b, 2320.0, Key::Digit0, 2, 0.75); // shift+0: GLUE in
     b.key(2750.0, Key::LeftShift, false);

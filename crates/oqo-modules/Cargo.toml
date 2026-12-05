@@ -18,4 +18,5 @@ oqo-mod-drive = { path = "../oqo-mod-drive" }
 oqo-mod-delay = { path = "../oqo-mod-delay" }
 oqo-mod-glue = { path = "../oqo-mod-glue" }
 oqo-mod-plaits = { path = "../oqo-mod-plaits" }
+oqo-mod-reverb = { path = "../oqo-mod-reverb" }
 # new-module:deps
