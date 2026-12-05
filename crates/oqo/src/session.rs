@@ -28,6 +28,7 @@
 //! track under the finger, or a one-strip list: the grave key toggles); lifting selects,
 //! Space picks at random while it is open.
 
+use crate::palm::{Palm, PalmMode};
 use crate::picker;
 use oqo_engine::host_params::{
     HOST_PARAMS, KEY, MODE, MODS, ROUTING_PAGES, SCALE, SONG_PAGE, TEMPO, defaults_norm,
@@ -278,6 +279,11 @@ pub struct Session {
     /// All keys held (display).
     pub held: Vec<Key>,
     pub touches: Vec<Touch>,
+    /// Contacts the palm filter is ignoring right now (the screen shows them dimly).
+    pub ignored: Vec<Touch>,
+    pub palm: Palm,
+    /// When a note key last went down (palm filter, `keys` mode).
+    last_note_key: Option<Nanos>,
     fingers: Vec<Finger>,
     /// Strips (0..4) a finger is on right now.
     pub strip_active: [bool; STRIPS],
@@ -349,6 +355,9 @@ impl Session {
             next_id: 1,
             held: Vec::new(),
             touches: Vec::new(),
+            ignored: Vec::new(),
+            palm: Palm::new(PalmMode::default()),
+            last_note_key: None,
             fingers: Vec::new(),
             strip_active: [false; STRIPS],
             clicks: 0,
@@ -707,6 +716,7 @@ impl Session {
         let Some(degree) = self.degree_of(key) else {
             return;
         };
+        self.last_note_key = Some(self.last_t);
         let id = NoteId(self.next_id);
         self.next_id += 1;
         self.notes.push(HeldNote { key, id });
@@ -793,12 +803,13 @@ impl Session {
 
     fn touch(&mut self, f: &TouchFrame, out: &mut Vec<Command>) {
         self.n_touch_frames += 1;
-        self.touches = f
+        let live: Vec<Touch> = f
             .touches
             .iter()
             .filter(|t| t.phase != TouchPhase::Ended)
             .copied()
             .collect();
+        (self.touches, self.ignored) = self.palm.filter(&live, f.t, self.last_note_key);
         self.strip_active = [false; STRIPS];
         if !self.captured {
             self.fingers.clear();

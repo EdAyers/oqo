@@ -6,6 +6,7 @@ pub mod demo;
 pub mod frames;
 pub mod host_stage;
 pub mod live;
+pub mod palm;
 pub mod picker;
 pub mod replay;
 pub mod session;
@@ -37,6 +38,8 @@ pub struct Track {
     pub fx: [Option<&'static ModuleEntry>; 3],
     /// How the target picker starts (the grave key toggles it live).
     pub picker: session::PickerMode,
+    /// How palm contacts on the trackpad are told from fingers (`--palm`).
+    pub palm: palm::PalmMode,
 }
 
 impl Track {
@@ -47,6 +50,7 @@ impl Track {
             mods: [None; 3],
             fx: [None; 3],
             picker: session::PickerMode::Map,
+            palm: palm::PalmMode::default(),
         }
     }
 
@@ -61,6 +65,7 @@ impl Track {
             mods: [None; 3],
             fx: [None; 3],
             picker: session::PickerMode::Map,
+            palm: palm::PalmMode::default(),
         }
     }
 
@@ -84,6 +89,7 @@ impl Track {
         )
         .with_fx(self.fx.map(|s| s.map(|e| e.desc)));
         s.picker_mode = self.picker;
+        s.palm = palm::Palm::new(self.palm);
         s
     }
 
@@ -126,6 +132,13 @@ impl Track {
 pub fn load_log(path: &std::path::Path) -> std::io::Result<Vec<oqo_io::InputEvent>> {
     let f = std::io::BufReader::new(std::fs::File::open(path)?);
     oqo_io::read_log(f)?.collect()
+}
+
+/// Like [`load_log`], but stops quietly at a line that does not parse (a log cut short by
+/// a crash or a kill ends in half a line).
+pub fn load_log_lenient(path: &std::path::Path) -> std::io::Result<Vec<oqo_io::InputEvent>> {
+    let f = std::io::BufReader::new(std::fs::File::open(path)?);
+    Ok(oqo_io::read_log(f)?.map_while(Result::ok).collect())
 }
 
 // Unit tests need the allocation-guard allocator, like the binary.

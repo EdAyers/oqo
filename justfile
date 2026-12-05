@@ -60,3 +60,7 @@ module name:
 # Launch a prototype: `just try <name> [args]` runs crate `lab-<name>` (release). No per-lab recipes needed.
 try name *args:
     cargo run --release -p lab-{{name}} -- {{args}}
+
+# What each palm-rejection mode does to recorded sessions: `just palm scratch/oqo-*.jsonl` (see docs/palm-rejection.md).
+palm *logs:
+    cargo run --release -p oqo -- palm {{logs}}

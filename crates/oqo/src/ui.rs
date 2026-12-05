@@ -722,6 +722,12 @@ fn fingers(cells: &mut [Cell], s: &Session) {
         return;
     }
     let (w, h) = ((PW * 2) as f32, (BAR_H * 4) as f32);
+    // contacts the palm filter ignores: a small dim ring, so you can see what it did
+    for t in &s.ignored {
+        let cx = PX as f32 * 2.0 + t.x * w;
+        let cy = BAR_ROW as f32 * 4.0 + (1.0 - t.y) * h;
+        ring(cells, cx, cy, 0.0, 0.22, false);
+    }
     for t in &s.touches {
         let cx = PX as f32 * 2.0 + t.x * w;
         let cy = BAR_ROW as f32 * 4.0 + (1.0 - t.y) * h;

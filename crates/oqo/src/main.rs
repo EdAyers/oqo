@@ -6,6 +6,7 @@
 //!          --shape <id> --play <id> (sequencers before the instrument: keys > shape > play > instrument; e.g. --shape chord --play arp)
 //!          --mod1 <id> --mod2 <id> --mod3 <id> (modulator slots, default lfo in all three; --no-mod empties them)
 //!          --colour <id> --space <id> --glue <id> (effects: colour and space per track, glue on the master; default none = bypass; `=`/`-` swap the module of the current page live)
+//!          --palm auto|size|edge|keys|travel|off (palm rejection on the trackpad, default auto; see docs/palm-rejection.md)
 //!          --picker map|list (the modulation target picker; the grave key toggles it live)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
@@ -53,12 +54,13 @@ impl Args {
 fn main() {
     let mut a = Args(std::env::args().skip(1).collect());
     let cmd = match a.0.first().map(String::as_str) {
-        Some("replay" | "synth" | "unlock" | "play" | "modules") => a.0.remove(0),
+        Some("replay" | "synth" | "unlock" | "play" | "modules" | "palm") => a.0.remove(0),
         _ => "play".to_string(),
     };
     let r = match cmd.as_str() {
         "replay" => cmd_replay(&mut a),
         "synth" => cmd_synth(&mut a),
+        "palm" => cmd_palm(&mut a),
         "modules" => {
             for e in oqo_modules::REGISTRY {
                 println!("{:<12} {}", e.desc.id, e.desc.name);
@@ -185,7 +187,55 @@ fn pick_track(a: &mut Args) -> Result<oqo::Track, String> {
         Some("list") => oqo::session::PickerMode::List,
         Some(o) => return Err(format!("--picker is map or list, not {o:?}")),
     };
+    if let Some(m) = a.opt::<String>("--palm") {
+        t.palm = m.parse()?;
+    }
     Ok(t)
+}
+
+/// `oqo palm <log.jsonl>...`: what each palm mode does to recorded sessions.
+fn cmd_palm(a: &mut Args) -> Result<(), String> {
+    let track = pick_track(a)?;
+    if a.0.is_empty() {
+        return Err("usage: palm <log.jsonl>...".into());
+    }
+    let logs: Vec<Vec<InputEvent>> = a
+        .0
+        .iter()
+        .map(|p| oqo::load_log_lenient(std::path::Path::new(p)).map_err(|e| format!("{p}: {e}")))
+        .collect::<Result<_, _>>()?;
+    println!(
+        "{:<7} {:>8} {:>8} {:>7} {:>14} {:>14} {:>16} {:>13}",
+        "mode",
+        "contacts",
+        "rejected",
+        "palms",
+        "palms caught",
+        "drags lost",
+        "strip1/4 live",
+        "strip1/4 writes"
+    );
+    for mode in oqo::palm::PalmMode::ALL {
+        let mut r = oqo::palm::Report::default();
+        for ev in &logs {
+            r.add(&oqo::palm::analyse(ev, &track, mode));
+        }
+        println!(
+            "{:<7} {:>8} {:>8} {:>7} {:>8}/{:<5} {:>8}/{:<5} {:>9}/{:<6} {:>13}",
+            mode.name(),
+            r.contacts,
+            r.rejected,
+            r.palms,
+            r.palms_rejected,
+            r.palms,
+            r.drags_rejected,
+            r.drags,
+            r.edge_strip_live,
+            r.edge_strip_total,
+            r.edge_strip_writes
+        );
+    }
+    Ok(())
 }
 
 fn cmd_replay(a: &mut Args) -> Result<(), String> {
