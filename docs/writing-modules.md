@@ -84,8 +84,12 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
   hidden screens); `validate` refuses a fifth param or a second page, and says why.
   Strip 1..4 = left to right. Host pages (ENV, SETTINGS, ROUTING, SONG) don't count.
   See [Choosing your four](#choosing-your-four).
-- **A param's meaning never depends on another param** (no "if mode == x then
-  cutoff means...". Split it instead).
+- **A param's mapping never depends on another param**: its range, curve, labels
+  and units are fixed (the host records, modulates and draws it without asking
+  you). What it *does to the sound* may depend on another param, as on the
+  OP-1 and Plaits (TIMBRE means something different per MODEL); Ed is fine
+  with that, and later views should make the link visible. Prefer it to be one
+  idea per strip anyway (see Choosing your four).
 - Keep `p::NAME` in `lib.rs` equal to the index in `PARAMS`.
 - You do not write ENV (attack/decay/sustain/release) or voice settings: the
   host adds an ENV page after yours and multiplies each voice by its envelope.
@@ -107,8 +111,9 @@ module has. In order:
    strip nobody touches; say in `desc.rs` that it is fixed and why.
 4. **Fold two related things into one strip** only when it is *one mapping*: one param
    that is musically one idea (the chord's TYPE lists DYAD ... 9TH and SUS2/SUS4 on one
-   stepped strip; the LFO's RATE is Hz with tempo detents). Never "if mode is x then this
-   strip means y": a param's meaning does not depend on another.
+   stepped strip; the LFO's RATE is Hz with tempo detents). Avoid "if mode is x then this
+   strip means y" when a split would do; when the module's nature is modes (Plaits'
+   MODEL), it's allowed, but the strip's range and labels still never change.
 5. **Modifiers and the host already own some jobs**: ctrl/opt on a key (chord's 7th and
    sus4), ENV and SETTINGS (attack, release, voices, glide), the action click (RETRIG,
    LATCH). Do not spend a strip on what one of those covers.

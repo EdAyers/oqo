@@ -1,47 +1,111 @@
-# Phase 3 (looper + motion recording): questions for Ed
+# Phase 3 (looper + motion recording): design
 
-> **Status:** draft by the lead, waiting for Ed. Nothing here is built.
+> **Status:** in discussion with Ed. Nothing built. Decided items are marked;
+> everything else is a proposal.
 
-Phase 2 is built. Phase 3 is mostly product/feel calls, so here are the open
-questions, each with a recommended answer. A one-word reply per question is
-enough ("yes", "B", "not sure, prototype it").
+## Decided (Ed)
 
-Roadmap today: tracks are loops snapped to bars, the first recording sets the
-length; number keys pick a variation slot; the song is a stereo recording of
-a performance; an always-on ghost recorder replaces undo; motion lanes per
-param.
+- **8 tracks.**
+- **Notes-like (MIDI-ish) tracks first; audio tracks too, later.** Both must
+  fit the design from day one.
+- **Deliberately limited, OP-1/OP-Z spirit:** a simple mental model beats
+  configurability. No Ableton/Bitwig-style setup.
 
-## 1. How many tracks?
+## The core question: where do we sit between OP-1 and OP-Z?
 
-Each track = its own full chain (2 sequencers, instrument, colour, space,
-3 modulators). **Recommend 4** (OP-1, and the 4-strip world). Master glue is
-shared.
+(Ed's analysis, condensed. His full OP-1/OP-Z notes are under Reference.)
 
--> please up this to 8
+- **Recording notes couples a track to its instrument** (OP-Z). Fixed track
+  roles (1 = kick, 6 = bass...) make that a strength: you never wonder where
+  the lead is, and each track gets curated engines. The cost is one bassline,
+  and that's usually fine.
+- **Recording audio decouples tracks from instruments** (OP-1 tape). Four
+  unlabelled tracks: record anything anywhere, overdub. The cost is that
+  grooves, variation, fills and modulation have to be played in, not changed
+  later.
+- Each works because of *its* limits, and their limits don't mix. We need our
+  own point.
 
-## 2. How do you pick a track? (number keys are now pages)
+### Lead's proposal (for discussion)
 
-- **A. cmd+1..4** (cmd is already "app-level"; macOS tab convention). Recommended.
-- B. F-keys / the function row (F13 stays reserved).
-- C. A TRACKS page (on 0 SONG) where 4 strips are the 4 tracks (level, and
-  touch to select).
-- D. Tab cycles tracks (Tab is tap tempo today).
+**Two kinds of track, with fixed roles:**
 
----
+| keys | role | kind | picker offers |
+| ---- | ---- | ---- | ------------- |
+| 1 | DRUMS | notes | kits (a kit across the letter keys, OP-1 drum style) |
+| 2 | PERC  | notes | kits / one-shots |
+| 3 | BASS  | notes | mono-leaning synths |
+| 4 | CHORDS | notes | poly synths, chord seq default |
+| 5 | LEAD  | notes | synths |
+| 6 | ARP/TEXTURE | notes | synths, arp seq default |
+| 7, 8 | TAPE | audio (later) | input: master, a track, or (later) mic |
 
-Just going to write down how this works on op-1 and op-z first and use that to think about this
+- Notes tracks are OP-Z: the role says what it is, the picker is curated by
+  role, the screen can label it. Tape tracks are OP-1: unlabelled,
+  record-anything, the escape valve, and where resampling/bouncing lives.
+  Until audio exists, 7 and 8 are free notes tracks.
+- A **notes track records the performance, not the output**: keys before the
+  sequencers, strip motion, clicks. On playback that goes through the track's
+  sequencers and instrument again, so changing the chord TYPE or swapping the
+  synth re-voices what you recorded. That is the editable OP-Z half, almost
+  free with our record/replay.
+- Open sub-question: should the generative parts (arp RANDOM, later Grids)
+  re-roll each loop pass (alive) or repeat exactly (seeded per recording)?
+  Lean: repeat, with a per-track "re-roll" action.
 
-OP-1,
+## Open questions
 
-- play, stop, record
-- copy, paste, split
-- top-level mode buttons: synth, drum, tape and mixer
-- sequencer mode
-- extras: tempo, help, com, input
-- shift
-- T1-T4 buttons
-- 1-8 buttons
-- 12×2 piano roll
+### Track selection (number keys are pages now)
+Options: **cmd+1..8** (lean); a held "track" key + 1..8 (OP-Z held modes:
+the held key *is* the state, so nothing is hidden); option+1..8. While held,
+the screen shows the 8 tracks (overview/mixer).
+
+### Mixer
+8 levels: an 8-lane trackpad page (lanes ~15 mm, fingers 7–9 mm) on a held
+key or on 0 SONG? Mute/solo?
+
+### Transport and record
+Space = play/stop, Return = record on the current track (the click is now
+the action; Space is only its alias). First recording sets the loop length,
+snapped to bars. Start recording immediately, quantised to the bar it began
+in, so the first note is never lost.
+
+### Loop lengths
+Each track's length is set by its own first recording, snapped to a power of
+two times or a fraction of track 1 (polymeter for free).
+
+### Timing
+Keep played timing raw (feel); only loop edges snap to bars. Optional
+quantise later.
+
+### Overdub, replace, edit without a piano roll
+- Notes overdub by default.
+- **Erase by playing:** hold an erase key and the notes you hold are removed
+  as the playhead passes (Circuit/Elektron style). Keyboard-native, no
+  pointer needed.
+- Motion records in touch mode: only while a finger is on the strip.
+- Clear track: hold Backspace for 1 s.
+
+### Variations / patterns
+OP-Z patterns vs OP-1 one tape. Defer until looping feels right.
+
+### Ghost recorder (replaces undo)
+The input log *is* the ghost recorder (replay is bit-exact). Add a rescue key:
+"put the last N bars into the current track".
+
+### Song recording
+A key starts/stops a stereo WAV of the master (the song is a performance).
+cmd+R, saved to `~/oqo-songs/<date>.wav`.
+
+### Screen
+A loop view per track (playhead going round) on SONG, plus a small loop
+position in the header everywhere. Ed judges the look.
+
+## Reference: how OP-1 and OP-Z do it (Ed, from memory)
+
+**OP-1:** play/stop/record; copy/paste/split; mode buttons synth, drum, tape,
+mixer; sequencer mode; extras tempo/help/com/input; shift; T1–T4; 1–8; a
+12×2 piano.
 
 | mode      | T1-T4                                | 1-8                                           |
 | --------- | ------------------------------------ | --------------------------------------------- |
@@ -51,14 +115,8 @@ OP-1,
 | mix       | mix, eq, effect, master              | fall through to tape (missed opportunity imo) |
 | sequencer | nothing, falls back to pages         | falls back to pages                           |
 
-OP-Z, midi recording. This is all from memory so probably getting details wrong.
-
-- transport buttons
-- mode buttons that are held
-- 16 sequence buttons
-- 12×2 piano roll
-
-the mode buttons are held
+**OP-Z** (MIDI recording): transport, held mode buttons, 16 sequence buttons,
+a 12×2 piano.
 
 | mode button | press 1-16                                                                                  | press piano                  |
 | ----------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
@@ -67,85 +125,8 @@ the mode buttons are held
 | instrument  | 1-4 kick, snare, hats, misc percussion, 5-8 lead, bass, pad, arp, 9-16 effects, master, etc | select engine or sample pack |
 | mix         | mute the 16 tracks                                                                          | can't remember               |
 
-### Where that leaves us
-
-I think it's interesting how different the designs of op-1 and op-z are to work with how the tracks are stored.
-
-Storing midi notes means that you have to couple the tracks to a particular instrument (op-z)
-whereas recording audio means instruments and tracks are separate.
-
-both op-1 and op-z workflows are different and they both work because they add limitations to keep the ui simple, but these are different limitations and can't be easily mixed. Our challenge here is to find our own point on the design space that's a good tradeoff between power, simplicity etc.
-
-Recording audio vs midi changes the design a lot.
-
-If we go for the midi op-z style route, then the limitation they add that 1 is always the kick, 6 is the bass etc is really useful, otherwise you are like "which track did I put the lead on again?" and digging around in visuals. of course the tradeoff is you can't have multiple patterns playing bass. But that's actually a good trade you usually don't want multiple basslines. It's also handy because you can't select arbitrary engines etc for each track, the kick track has a bank of kick samples, and each of the synth tracks has specialised modules for each.
-
-Meanwhile on the op-1 audio recording route, just 4 un-labelled tracks. Record whatever you like to any of them. It's ok that there's only 4 because you can overdub etc, although I'd rather 8 tracks if I could choose.
-The big limitation of recording audio is it's harder to add grooves, variation, fills, modulation etc on the fly. You have to record those in.
-
-I think that the main thing I'm worrying about here is I'm really keen to have a solution that's more in the spirit of the op-1 and op-z solutions, where it's deliberately limited so that the mental model is simpler. Whereas my understanding is that some of the other looper daws like ableton and bitwig are much more configurable, but that's at the expense of having to do more setup. I might be wrong though. Really keen to hear your thoughts here.
-
-## 3. Transport and record keys
-
-Today Space is a stand-in for the trackpad click (module action). Proposal:
-the **trackpad click becomes the module action** (as the contract says), which
-frees Space and Return:
-
-- **Space = play/stop**, **Return = record** on the current track (press to
-  start, press to stop; the first recording sets the loop length, snapped
-  to bars).
-- Recording starts on the next bar (with a count-in on an empty song) or
-  immediately with the first note (punch in on the bar grid, notes kept)?
-  **Recommend: starts immediately, quantised to the bar it began in**, so
-  the first note is never lost.
-
-## 4. What does a track record: notes or audio?
-
-- **A. Notes + param motion** (MIDI-like; instrument stays editable/swappable; cheap). Recommended for Phase 3.
-- B. Audio (OP-1 tape; resampling, commits you).
-- C. Both: notes live, with a "bounce to audio" key later.
-
-Definitely want to have both midi and audio at some point. I agree a midi-like track is good for a first pass.
-
-## 5. Loop lengths
-
-First recording sets the length in bars; later tracks may be ×2, ×4 or ½, ¼
-of it (roadmap: "multi-bar or fractional power of two"). **Recommend:** a track's
-length is set by its own first recording, snapped to the nearest power-of-two
-multiple/fraction of track 1.
-
-## 6. Overdub vs replace
-
-- Notes: **overdub** by default (layers build up); hold shift+Return to
-  replace? (shift is the settings layer... maybe a SETTINGS-style host page
-  instead.) Recommend overdub only, plus clear-track (see 9).
-- Motion: **touch mode**: a strip records only while your finger is on it,
-  then playback resumes. Recommended (Ableton "touch").
-
-## 7. Variation slots
-
-Per track, a few variations (clip-launcher style). With number keys taken:
-put them on the track picker (e.g. cmd+shift+1..4?) or defer to Phase 5.
-**Recommend: defer** until looping feels right.
-
-## 8. Ghost recorder
-
-We already log every input to JSONL and replay is bit-exact. So the ghost
-recorder can be **the input log**, plus a "rescue the last N bars into the
-current track" key. Recommended: cheap and lossless.
-
-## 9. No undo: what replaces it?
-
-Ghost recorder rescue + **clear track** (a held key, e.g. hold Backspace 1 s
-on the track). Recommend that pair.
-
-## 10. Song recording
-
-A key starts/stops a stereo WAV of the master (the "song is a performance").
-Recommend cmd+R, files in `~/oqo-songs/` with a date name.
-
-## 11. Screen
-
-A tape/loop view (playhead around a loop per track) on the SONG page, and a
-small loop position indicator in the header everywhere. Recommend; Ed judges
-the look.
+Ed: "I'm really keen to have a solution that's more in the spirit of the op-1
+and op-z solutions, where it's deliberately limited so that the mental model
+is simpler. Whereas my understanding is that some of the other looper daws
+like ableton and bitwig are much more configurable, but that's at the expense
+of having to do more setup."

@@ -39,7 +39,7 @@ their track file and the lead copies them here on merge.
 
 ## Phase 1 polish (from Ed playing the gesture lab)
 
-- [ ] Ed: try `just run --kiosk` (Try it in `plans/polish.md`): cmd-tab/cmd-H/dock likely blocked; multi-finger swipes probably not.
+- [x] Ed tried `--kiosk`: no gesture breaks out; cmd-tab/cmd-H blocked; cmd-Q quits (OK for now).
 - [ ] Disable system gestures for oqo only (not system-wide): 3-finger swipe up (Mission Control), 4-finger pinch in/out, swipe in from the right edge (Notification Center), cmd-tab. Investigate kiosk `NSApplicationPresentationOptions`, an active event tap swallowing gesture events while focused (spike-input's `--grab`), others. Unblocks the finger-count mapping.
 - [x] Default to windowed (not fullscreen) for now so the Pi terminal stays reachable (M1).
 - [x] Esc releases the trackpad/cursor back to the system (toggle) instead of quitting; quit on cmd-q (M1).

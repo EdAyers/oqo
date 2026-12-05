@@ -219,8 +219,9 @@ modulators: Σ depth × m, m ∈ [-1,1] or [0,1] ──┴─▶ add ─▶ clam
   strip travel; a bipolar LFO at depth 0.25 swings ±¼ of the range around base.
 - The module gets `ParamBlock { values: &[Ramp] }`: `get(i)` = end value,
   `ramp(i)` for per-sample interpolation, `index(i)` for stepped.
-- **No param may depend on another param's value** (mapping, range or labels).
-  Authors decompose instead (see the delay).
+- **No param's mapping, range or labels may depend on another param's value.**
+  Its *sonic* effect may (Plaits' TIMBRE per MODEL; Ed, after the dsp round);
+  decompose when a split reads better (see the delay).
 - Params the module doesn't declare don't exist; the host's own params (ENV,
   SETTINGS) are an identical `ParamDesc` list under `Slot::Host`, so they are
   recordable, modulatable and preset-able by the same code.
