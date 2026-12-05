@@ -610,6 +610,69 @@ Source: `plans/modulation.md`; design in `plans/roadmap.md` "Modulation". Routin
    realtime cpu view`; modulators must be called with any 1..=64 frames and advance by `ctx.frames`;
    harness exposes `modulator::drive` for tests.
 
+# Amendments from M6 (effects and live swaps)
+
+Source: `plans/effects.md`. These override earlier sections where they disagree.
+
+1. **Slots (§1, §2, §10)**: `Slot::Colour` and `Slot::Space` (per track) and `Slot::Master`
+   (the glue slot) address an effect's params and actions. Signal path as built:
+   instrument > colour > space > master gain > glue > soft clip. An empty slot is a bypass,
+   bit-identical to a build without effects. `Engine::set_effect(slot 0/1/2, entry, seed)`
+   fills one before the engine runs; `oqo_engine::slot_seed` is the seed rule the session
+   shares for modules it builds for a live swap.
+2. **`Effect::silent(&self) -> bool`** (default `false`): the module holds nothing audible, so
+   the host may skip `process` on blocks of exactly silent input. The harness checks it never lies.
+3. **`Command::Swap { track, slot, desc, module, params_norm: [f32; MAX_SWAP_PARAMS = 12], at }`**
+   and **`Command::Clear { track, slot, at }`** (empty an effect or sequencer slot): the descriptor
+   travels with the module (the engine builds param storage from it); params are a fixed array,
+   not a `Vec`, because consuming a `Vec` on the audio thread would free it. Both are timed like
+   notes (`Command::set_at`). Entries past `desc.params.len()` are ignored; a module with more
+   than 12 params is rejected.
+4. **No frees on the audio thread (amendment M1.7, now built)**: param storage (`ParamSet` has
+   room for 12 and is re-pointed with `load`), a pool of 16 spare sets, voice-slot storage, the
+   swap queue (8) and the retire queue (16) are allocated at start; every module that leaves
+   comes back as `Reply::Retired` (call `poll_reply` until `None`; the live app has a reaper
+   thread). If a queue is full the module is returned/rejected, never dropped; as a last
+   resort it is leaked (`mem::forget`), never freed. `assert_no_alloc` (which also forbids
+   frees) covers a run containing every kind of swap.
+5. **What a swap does, per kind** (20 ms = `SWAP_FADE_MS`):
+   - *Instrument*: the old voices keep sounding beside the new ones (the engine swaps its
+     instrument fields with a stored bank to render both) with an equal-power crossfade,
+     per sample from the swap sample, so it is independent of block cuts. Held notes (tracked at
+     the instrument's input) are replayed into the new instrument. If nothing sounds the old
+     one is retired at once. Host params (ENV, SETTINGS) are the track's, not the instrument's:
+     they stay.
+   - *Effect*: the new module and the old (or the dry signal, from an empty slot; or to dry, for
+     `Clear`) run on the same input and crossfade equal-power. The new one starts from a fresh
+     `create`; the old tail is cut (open question 9 stands).
+   - *Sequencer*: no crossfade. The engine tracks the notes held at the input of each stage;
+     the new module is sent `NoteOn` for the held ones (before this block's events) and the next
+     stage is sent `Off` for everything the old module had sounding (M4 item 9, built).
+   - *Modulator*: the value lerps from the old module's last one over 20 ms (15 cells).
+   A second swap of the same slot within 20 ms cuts the first fade short.
+6. **Modulator targets across swaps**: the target table is now, in order, sequencers,
+   instrument, ENV and GLIDE, **colour, space, glue**, then lower modulators; effect params that
+   are modulatable are in the picker map as one column per module. After any swap
+   (`targets::remap_choice`, same function in the engine and the session) each TARGET follows
+   its param to the same slot and **param id** in the new module, else it goes OFF. Tables are
+   refilled in place (`targets::visit`), allocation-free.
+7. **Page and key map (session)**: the pages of a filled effect slot follow the sequencer pages in
+   the ring; an empty slot is a blank page at the end, outside the ring. **Up/Down** walk colour >
+   space > glue (filled or not); **`=` / `-`** swap the module of the current page's slot for
+   the next / previous one that fits it (instrument, sequencer, modulator: among their kind;
+   effects: through empty first), carrying params across by id and landing on the slot's
+   first page. Temporary until the picker (M7). Flags: `--colour`, `--space`, `--glue`.
+   `Session` builds the module itself (`Session::swap_slot`, `sample_rate` must be set) and the
+   command goes through the same ring as any other, so replay stays a pure function of the log.
+8. **Telemetry/snapshot**: `Shared.fx[3]`, `fx_params[3]`, `Snapshot.fx: [SeqSnapshot; 3]` (zeros while
+   empty). The instrument's effective-param cell is read in full (16 words) so a swap to a module
+   with a different param count needs no re-plumbing. `ui::Views` rebuilds a slot's view when
+   the session's module id differs from the one it was built for.
+9. **Delay time (open question 10, decided for now)**: one TIME param in beats with detents at
+   15 musical divisions (±3.5 %), free between them, slewed 60 ms; no FINE, no FREE label.
+10. **Effects harness (§9 "checkable")**: `output bypass latency params tail chunks determinism
+    realtime cpu view`, see writing-modules.md section 9.
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless

@@ -19,7 +19,11 @@ wgpu = "24"
 [dev-dependencies]
 oqo-mod-arp = { path = "../oqo-mod-arp" }
 oqo-mod-chord = { path = "../oqo-mod-chord" }
+oqo-mod-delay = { path = "../oqo-mod-delay" }
+oqo-mod-drive = { path = "../oqo-mod-drive" }
+oqo-mod-glue = { path = "../oqo-mod-glue" }
 oqo-mod-lfo = { path = "../oqo-mod-lfo" }
 oqo-mod-template = { path = "../oqo-mod-template" }
+oqo-mod-template-fx = { path = "../oqo-mod-template-fx" }
 oqo-mod-template-mod = { path = "../oqo-mod-template-mod" }
 oqo-mod-template-seq = { path = "../oqo-mod-template-seq" }

@@ -49,7 +49,7 @@ run *args:
 replay log *args:
     cargo run --release -p oqo -- replay {{log}} {{args}}
 
-# Scaffold crates/oqo-mod-<name> from the template and register it: `just new-module pluck` (instrument), `just new-module echo --kind sequencer`, `just new-module wobl --kind modulator`.
+# Scaffold crates/oqo-mod-<name> from the template and register it: `just new-module pluck` (instrument), `just new-module echo --kind sequencer`, `just new-module wobl --kind modulator`, `just new-module fizz --kind effect`.
 new-module name *args:
     scripts/new-module.sh {{name}} {{args}}
 

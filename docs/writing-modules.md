@@ -6,10 +6,14 @@ unclear); you do **not** need to read the engine.
 
 Today **voiced instruments** (a `Voice`: one note's DSP, the host does
 polyphony and the envelope), **sequencers** (notes in, notes out: chord
-mode, arp; [section 7](#7-sequencers)) and **modulators** (one control value
-per cell: the LFO; [section 8](#8-modulators)) run in the host and the harness. Raw
-instruments and effects arrive with M6; their traits already
-exist in `crates/oqo-module/src/module.rs`.
+mode, arp; [section 7](#7-sequencers)), **modulators** (one control value
+per cell: the LFO; [section 8](#8-modulators)) and **effects** (audio in, audio out: drive,
+delay, glue; [section 9](#9-effects)) run in the host and the harness. Raw
+instruments arrive later; their trait already exists in
+`crates/oqo-module/src/module.rs`.
+
+**Every module has exactly one engine page of at most 4 params** (Ed's rule): four strips,
+no page turning to reach a sound. If you need more, it is two modules.
 
 ## The loop
 
@@ -440,6 +444,99 @@ at 0.8 in turn). Open the PNGs. `tests/broken_mod.rs` shows each check biting.
 For replay: `oqo synth x.jsonl --mod` writes the wobble-bass session and
 `oqo replay x.jsonl --wav out.wav --png-dir frames` plays it with the default modulators
 (`lfo` in all three slots; `--mod1 <id>`, `--mod2`, `--mod3` choose, `--no-mod` empties them).
+
+## 9. Effects
+
+An effect is audio in, audio out, in place: `Effect::process(ctx, params, actions, io, tel)`
+on a stereo planar `Stereo{l, r}` (an instrument that is mono has already been spread to
+both sides by the host). It sits in one of three slots, declared in its descriptor with
+`Kind::Effect{slot}` and `EffectSlot`:
+
+| slot | where | for |
+|---|---|---|
+| `Colour` | per track, right after the instrument | drive, filter, chorus: change the tone |
+| `Space` | per track, after colour | delay, reverb: the room, usually with a tail |
+| `Glue` | the master, after the master gain, before the soft clip | a bus compressor or limiter |
+
+An empty slot is a bypass (bit-identical to a build without effects). `oqo-mod-drive`
+(colour: three curves, a tilt, a mix), `oqo-mod-delay` (space: ping-pong echo locked to the
+tempo) and `oqo-mod-glue` (master compressor) are the references; `oqo-mod-template-fx` is the
+scaffold.
+
+```
+just new-module fizz --kind effect      # crates/oqo-mod-fizz, registered; a lowpass in the colour slot
+just module fizz                        # harness: numbers, PNGs, demo.wav
+just run --colour fizz                  # play it (--space / --glue for those slots)
+                                        # in the app: Up/Down walk to a slot's page, = and - swap its module live
+```
+
+**What you write:** `desc.rs` (params in one page of up to 4, `Kind::Effect{slot}`,
+telemetry names), `fx.rs` (the `Effect` and its `View`), `lib.rs` (`ENTRY`, `create`,
+`p::NAME`). Params, pages, strips and views work as in sections 2 and 4. Effect params are
+host-smoothed and can be a **modulator's target** (they appear in the 2D picker map and the
+LFO can aim at the delay's FEEDBK); stepped params cannot.
+
+### How the host calls you
+
+- Per sub-block of 1..=64 frames, in place. **Process per sample** and read params per frame
+  with `params.ramp(i).at(k, n)`: that is the host's line over the cell, identical however
+  it cuts blocks. `get(i)` (the end value) used for anything audible, a coefficient
+  computed once per call, state advanced per call: all depend on the cuts and fail
+  `chunks`, which compares to 1e-6 under 5 different cuts *with the params sweeping*.
+- **Dry/wet:** name it `mix` with 0 = dry and write `dry + (wet - dry) * mix` (or
+  `dry + wet * mix` for an echo that stays added to the dry); the harness checks that
+  MIX 0 gives the input back exactly. No gain or filter on the dry path.
+- **Latency is 0.** No lookahead, no block delay: the host does not compensate. A delay's
+  echo is later by design; the dry signal and the first sample of any wet path are not.
+- **Tempo:** `ctx.transport.tempo_bpm` is constant within a call. The delay locks TIME to
+  the beat with *detents*: one continuous TIME param in beats (an exponential strip,
+  1/32 note to a bar) that snaps to the musical divisions within 3.5 % and is free
+  between (still in beats, so it follows the tempo). That is one param with no mode and
+  nothing mapped by another param (the contract rule), instead of FREE/SYNC. The time is
+  slewed (60 ms) so changes bend like tape instead of clicking.
+- **Tails and `silent()`:** an effect keeps processing after the notes stop. Override
+  `Effect::silent(&self) -> bool` to say when it holds nothing audible (the delay: no
+  input for longer than the longest delay used, and the loudest echo under -110 dB); the host
+  then skips `process` on blocks of exactly silent input. It must never lie (the `tail`
+  check feeds silence from the moment you say so and wants silence back). Default:
+  always process.
+- **Denormals:** flush tiny feedback/filter state to 0 (`if x.abs() < 1e-20`) at the end of
+  `process`; the harness counts denormal samples in the output.
+- **Allocation:** size delay lines and tables in `create` (for the delay: one bar at 20 bpm,
+  4.6 MB). `process`, `reset` and `silent` never allocate or free.
+- **Swaps:** `create` builds a clean instance and the host crossfades it in over 20 ms
+  (equal power, against the old module or, from an empty slot, the dry signal), so a
+  module never has to fade itself. Params carry across a swap by id (plain value), so a
+  `mix`, `time` or `tone` keeps its value when you cycle past a module that has the
+  same id. Don't expect the old tail to survive: it is cut by the crossfade (open question 9).
+- **Actions:** the click while your page is shown reaches `actions` (the delay has none).
+
+### What the harness checks for an effect (`just module <id>`)
+
+| check | fails when | typical fix |
+|---|---|---|
+| `descriptor` | `validate()` fails | read the message |
+| `output` | NaN/inf, peak over ±8, denormal samples, or output from silent input (DC, noise), at defaults, all-0/1/0.5, every stepped choice, 40/240 bpm and params sweeping | clamp feedback, flush state, remove DC |
+| `bypass` | MIX 0 differs from the input by more than 1e-6 (skipped if there is no `mix`) | `dry + (wet - dry) * mix`, nothing on the dry path |
+| `latency` | an impulse in does not come out on the same frame | no lookahead |
+| `params` | a param changes nothing in any context | wire it in |
+| `tail` | after a 0.3 s burst at defaults the output is over 1e-4 after 8 s; or `silent()` says true while something audible is still to come; (warn) `silent()` never turns true | feedback < 1, honest `silent` |
+| `chunks` | the output differs by more than 1e-6 when the same audio arrives cut as 64×1, 37+27, 7+57, 32+32, 63+1 (params sweeping included) | per-sample state, `ramp.at` |
+| `determinism` | two fresh instances with the same seed differ | no statics, no clock |
+| `realtime` | any allocation or free in the real engine while the effect is swapped in live, played (3 param settings, params moved, a click, a tempo change) and swapped out | fixed storage, allocate in `create` |
+| `cpu` | more than 2% of a core (stereo, 48 kHz) | no per-sample work you can do per block |
+| `view` | panics at a size, passes NaN levels, draws nothing, (warn) the stage is identical before and after a strip drag | draw from `ctx.params` and telemetry |
+
+`scratch/modules/<id>/`: `view-fx-empty.png` (the slot's blank page before it is filled),
+`view-fx-page-a.png` / `view-fx-page-b.png` (the real app, the effect's page before and after a
+strip drag) and `demo.wav` (a saw phrase dry, the effect **swapped in live at 2 s**: listen
+for a click, there must be none; then every param at 0.8 in turn). Open the PNGs.
+`tests/broken_fx.rs` shows each check biting on a broken effect.
+
+For replay and tests: `Track::with_fx([colour, space, glue])` and
+`oqo replay x.jsonl --colour drive --space delay --glue glue`; `crates/oqo/tests/effects.rs`
+measures the delay's echo spacing from the audio at several tempos, aims an LFO at its
+FEEDBK, and swaps modules by key during a replay.
 
 ## Gotchas
 

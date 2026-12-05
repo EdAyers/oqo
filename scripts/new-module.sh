@@ -6,10 +6,11 @@
 #   new-module.sh <name>                     voiced instrument (crates/oqo-mod-template)
 #   new-module.sh <name> --kind sequencer    sequencer (crates/oqo-mod-template-seq)
 #   new-module.sh <name> --kind modulator    modulator (crates/oqo-mod-template-mod)
+#   new-module.sh <name> --kind effect       effect: colour, space or glue slot (crates/oqo-mod-template-fx)
 # See docs/writing-modules.md.
 set -euo pipefail
 
-usage="usage: new-module.sh <name> [--kind instrument|sequencer|modulator]   (name: lowercase letters/digits, e.g. pluck)"
+usage="usage: new-module.sh <name> [--kind instrument|sequencer|modulator|effect]   (name: lowercase letters/digits, e.g. pluck)"
 name=${1:?$usage}
 kind=instrument
 if [[ ${2:-} == --kind ]]; then
@@ -19,9 +20,9 @@ elif [[ -n ${2:-} ]]; then
     exit 1
 fi
 case $kind in
-instrument | sequencer | modulator) ;;
+instrument | sequencer | modulator | effect) ;;
 *)
-    echo "unknown kind '$kind' (instrument, sequencer or modulator; effects come with M6)" >&2
+    echo "unknown kind '$kind' (instrument, sequencer, modulator or effect)" >&2
     exit 1
     ;;
 esac
@@ -33,12 +34,13 @@ root=$(git rev-parse --show-toplevel)
 case $kind in
 sequencer) tpl=template-seq ;;
 modulator) tpl=template-mod ;;
+effect) tpl=template-fx ;;
 *) tpl=template ;;
 esac
 src="$root/crates/oqo-mod-$tpl"
 dst="$root/crates/oqo-mod-$name"
 reg="$root/crates/oqo-modules"
-[[ "$name" != template && "$name" != tplseq && "$name" != tplmod ]] || { echo "'$name' is reserved" >&2; exit 1; }
+[[ "$name" != template && "$name" != tplseq && "$name" != tplmod && "$name" != tplfx ]] || { echo "'$name' is reserved" >&2; exit 1; }
 [[ ! -e "$dst" ]] || { echo "$dst already exists" >&2; exit 1; }
 grep -q "oqo-mod-$name " "$reg/Cargo.toml" && { echo "$name is already registered" >&2; exit 1; }
 
@@ -49,6 +51,8 @@ if [[ $kind == sequencer ]]; then
     files="Cargo.toml src/lib.rs src/desc.rs src/seq.rs"
 elif [[ $kind == modulator ]]; then
     files="Cargo.toml src/lib.rs src/desc.rs src/modulator.rs"
+elif [[ $kind == effect ]]; then
+    files="Cargo.toml src/lib.rs src/desc.rs src/fx.rs"
 else
     files="Cargo.toml src/lib.rs src/desc.rs src/voice.rs src/view.rs"
 fi
@@ -64,11 +68,16 @@ for f in $files; do
         s/\"tplmod\"/\"$name\"/g;
         s/\"TPLMOD\"/\"$upper\"/g;
         s/Tpl(Modulator|ModView)/$Camel\$1/g;
+        s/\"tplfx\"/\"$name\"/g;
+        s/\"TPLFX\"/\"$upper\"/g;
+        s/Tpl(Fx|FxView)/$Camel\$1/g;
     " "$src/$f" >"$dst/$f"
 done
 # the template's own header comment describes the template, not the new module
 if [[ $kind == sequencer ]]; then
     perl -0pi -e "s{//! The sequencer template:.*?\n\n(mod desc)}{//! $upper: an oqo sequencer. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`seq.rs\` (the \`Sequencer\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
+elif [[ $kind == effect ]]; then
+    perl -0pi -e "s{//! The effect template:.*?\n\n(mod desc)}{//! $upper: an oqo effect. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`fx.rs\` (the \`Effect\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
 elif [[ $kind == modulator ]]; then
     perl -0pi -e "s{//! The modulator template:.*?\n\n(mod desc)}{//! $upper: an oqo modulator. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`modulator.rs\` (the \`Modulator\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
 else
@@ -84,7 +93,12 @@ created crates/oqo-mod-$name and registered it in crates/oqo-modules
 
   just module $name            harness report: numbers, PNGs, a WAV to listen to
 MSG
-if [[ $kind == modulator ]]; then
+if [[ $kind == effect ]]; then
+    cat <<MSG
+  just run --colour $name      play it (--space / --glue by the EffectSlot in desc.rs; = and - swap modules live)
+  edit: crates/oqo-mod-$name/src/{desc,fx}.rs   (guide: docs/writing-modules.md, section Effects)
+MSG
+elif [[ $kind == modulator ]]; then
     cat <<MSG
   just run --mod1 $name        play it (hold 1 and touch a strip to aim modulator 1); --no-mod empties the slots
   edit: crates/oqo-mod-$name/src/{desc,modulator}.rs   (guide: docs/writing-modules.md, section Modulators)

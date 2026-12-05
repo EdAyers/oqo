@@ -1508,8 +1508,12 @@ dependencies = [
  "oqo-io",
  "oqo-mod-arp",
  "oqo-mod-chord",
+ "oqo-mod-delay",
+ "oqo-mod-drive",
+ "oqo-mod-glue",
  "oqo-mod-lfo",
  "oqo-mod-template",
+ "oqo-mod-template-fx",
  "oqo-mod-template-mod",
  "oqo-mod-template-seq",
  "oqo-module",
@@ -1585,6 +1589,13 @@ dependencies = [
 
 [[package]]
 name = "oqo-mod-template"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-template-fx"
 version = "0.0.0"
 dependencies = [
  "oqo-module",
