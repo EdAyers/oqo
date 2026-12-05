@@ -308,3 +308,106 @@ fn the_wobble_session_is_deterministic_and_ends_where_it_says() {
     assert_eq!(s.modulators_of(Slot::Instrument, 0), [0]);
     assert_eq!(s.modulators_of(Slot::Instrument, 1), [1]);
 }
+
+// ---------------------------------------------------------------- the screen
+
+use oqo::{frames, replay};
+use std::path::Path;
+
+fn path(b: &mut Builder, ms: f64, id: u32, pts: &[(f32, f32)], keys: &[(f64, Key)]) {
+    use oqo_io::{Nanos, TouchFrame, TouchPhase};
+    let at = |m: f64| Nanos(demo::T0 + (m * 1e6) as u64);
+    for (i, &(x, y)) in pts.iter().enumerate() {
+        let phase = if i == 0 {
+            TouchPhase::Began
+        } else {
+            TouchPhase::Touching
+        };
+        b.evs.push(InputEvent::Touch(TouchFrame {
+            t: at(ms + i as f64 * 100.0),
+            touches: vec![demo::finger(id, phase, x, y)],
+        }));
+    }
+    let end = ms + pts.len() as f64 * 100.0;
+    let last = pts[pts.len() - 1];
+    b.evs.push(InputEvent::Touch(TouchFrame {
+        t: at(end),
+        touches: vec![demo::finger(id, TouchPhase::Ended, last.0, last.1)],
+    }));
+    b.evs.push(InputEvent::Touch(TouchFrame {
+        t: at(end),
+        touches: vec![],
+    }));
+    for &(m, k) in keys {
+        b.key(ms + m, k, true);
+        b.key(ms + m + 30.0, k, false);
+    }
+}
+
+/// Renders the picker (both variants) with a held note to `scratch/picker-*/` for a
+/// human/agent to look at, and checks the scene says what the picker is pointing at.
+#[test]
+fn the_picker_screens_render_and_name_the_highlighted_target() {
+    for (mode, dir) in [
+        (PickerMode::Map, "picker-map"),
+        (PickerMode::List, "picker-list"),
+    ] {
+        let mut t = track();
+        t.picker = mode;
+        let mut b = Builder::default();
+        b.key(0.0, Key::Z, true);
+        assign(&mut b, 100.0, Key::Digit1, 0.1, 1);
+        // the finger wanders over the map (or slides down the list), a click-dice in between
+        let pts: Vec<(f32, f32)> = match mode {
+            PickerMode::Map => vec![(0.1, 0.9), (0.1, 0.45), (0.3, 0.3), (0.7, 0.9), (0.8, 0.3)],
+            PickerMode::List => (0..9).map(|i| (0.1, 0.9 - 0.07 * i as f32)).collect(),
+        };
+        path(&mut b, 1000.0, 9, &pts, &[(250.0, Key::Space)]);
+        b.evs.sort_by_key(|e| e.t().0);
+        let rp = replay::run_track(
+            &b.evs,
+            &t,
+            48_000,
+            &replay::Options {
+                chunk: 256,
+                snap_every: Some(0.1),
+            },
+        );
+        // while the finger is down the scene is the picker: its header names the target
+        let open: Vec<_> = rp
+            .snaps
+            .iter()
+            .filter(|s| s.session.picker.is_some())
+            .collect();
+        assert!(
+            open.len() >= 4,
+            "{} snapshots with the picker open",
+            open.len()
+        );
+        let mut views = t.views();
+        let hud = oqo::ui::Hud { lines: vec![] };
+        for s in &open {
+            let scene =
+                oqo::ui::build_views(&s.session, &s.snapshot, &mut views, s.secs, 0.1, &hud);
+            let row = |r: usize| -> String {
+                (0..oqo_gfx::scene::COLS)
+                    .map(|c| scene.cells[r * oqo_gfx::scene::COLS + c].ch)
+                    .collect()
+            };
+            let want = s
+                .session
+                .target(0)
+                .map_or("OFF".into(), |t| format!("{} {}", t.module, t.name));
+            assert!(
+                row(4).contains(&format!("-> {want}")),
+                "{mode:?}: header {:?} does not name {want}",
+                row(4).trim()
+            );
+        }
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../scratch")
+            .join(dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = frames::render_track_frames(&rp.snaps, &t, &dir, (1280, 720));
+    }
+}

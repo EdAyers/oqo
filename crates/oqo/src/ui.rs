@@ -425,8 +425,11 @@ fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
     };
     let m = pk.modulator;
     let (top, bottom) = (4usize, 22usize);
+    // the picker replaces the stage and the strips: wipe text and dots
     for y in top..=bottom {
-        put(cells, PX, y, &" ".repeat(PW), 0.0);
+        for x in PX..PX + PW {
+            cells[y * COLS + x] = Cell::default();
+        }
     }
     let sel = s.choice(m).checked_sub(1);
     let sel_name = s
@@ -445,9 +448,9 @@ fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
     );
     put(
         cells,
-        PX + PW - 44,
+        PX + PW - 40,
         top,
-        &format!("{mode}   ` toggles   space: random   lift: select"),
+        &format!("{mode}  ` swaps  space: dice  lift: pick"),
         0.4,
     );
     let live = effective_of_target(s, snap, m);
