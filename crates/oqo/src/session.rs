@@ -4,29 +4,34 @@
 //! live control thread, offline replay and the tests all run exactly this.
 //!
 //! Key map: three letter rows are the isomorphic grid (Z row lowest; key right
-//! = +1 degree, row up = +3 degrees). ←/→ turn the page: the instrument's engine
-//! pages, the host's ENV page, then the pages of the shape and play sequencers (if
-//! any). Holding shift turns the ENV page into SETTINGS (mode, glide, voices,
-//! bend), OP-1 style; shift+←/→ jumps to the host pages from anywhere: ENV, then
-//! SONG (tempo, key, scale). A module with no host envelope has SETTINGS as an
-//! ordinary last page. ctrl/opt are note modifiers (chord mode reads them), cmd
-//! never plays. Space is the trackpad click for now (the module action of the
-//! current page: the arp's LATCH); Tab taps the tempo. Esc toggles trackpad
-//! capture, cmd-q quits, Backspace resets the page. Caps Lock/F13 are never bound.
+//! = +1 degree, row up = +3 degrees). The number row is the pages, one key per *slot*, so
+//! getting to a page never depends on the page you are on: 1 shape sequencer, 2 play
+//! sequencer, 3 instrument, 4 ENV, 5 colour, 6 space, 7/8/9 the modulators, 0 SONG,
+//! shift+0 the master's glue. The number belongs to the slot, never to what is loaded in
+//! it; an empty slot is a blank page saying what can go there. Shift+number is that page's
+//! shift layer while it is held (shift+4: SETTINGS, shift+7/8/9: the modulator's ROUTING).
+//! A slot with several pages (an instrument's engine pages) steps through them when its
+//! key is pressed again. ←/→ still step through the ring (secondary; Up/Down are gone).
+//! A module with no host envelope has SETTINGS as an ordinary page, on 4.
+//! ctrl/opt are note modifiers (chord mode reads them), cmd never plays. Space is the
+//! trackpad click for now (the module action of the current page: the arp's LATCH); Tab
+//! taps the tempo. Esc toggles trackpad capture, cmd-q quits, Backspace resets the page.
+//! Caps Lock/F13 are never bound.
 //!
-//! Effects: the pages of a filled effect slot (colour, space, then the master's glue) follow
-//! the sequencer pages in the ring. An empty slot is a blank page outside the ring, so it can
-//! be filled: Up/Down walk the three effect slots, filled or not. `=` and `-` swap the module
-//! in the slot of the current page for the next/previous one that fits it (effects also cycle
-//! through empty = bypass), live and click-free: the session builds the new module and sends
-//! it as `Command::Swap`/`Clear`, carrying the params across by id. (Until the picker, M7.)
+//! Effects: `=` and `-` swap the module in the slot of the current page for the next/previous
+//! one that fits it (effects also cycle through empty = bypass), live and click-free: the
+//! session builds the new module and sends it as `Command::Swap`/`Clear`, carrying the params
+//! across by id. (Until the picker, M7.)
 //!
-//! Modulation: a modulator's pages come after the play sequencer's; holding shift on one
-//! shows its ROUTING (TARGET, DEPTH), a host page. Hold 1/2/3 and touch any strip: that
-//! param becomes modulator 1/2/3's target (the finger only points, it sets nothing) and
-//! the page turns to that ROUTING. Touching TARGET opens the picker (a 2D map of the
-//! track under the finger, or a one-strip list: the grave key toggles); lifting selects,
-//! Space picks at random while it is open.
+//! Modulation: holding 7/8/9 and touching any strip makes that param modulator 1/2/3's
+//! target (the finger only points, it sets nothing) and the page turns to that ROUTING;
+//! a tap on the key without a touch goes to the modulator's page (a filled slot gets its
+//! pages the first time). The page turn waits for the key to come up, because the touch
+//! needs the page you were on. Touching TARGET opens the picker (a 2D map of the track
+//! under the finger, or a one-strip list: the grave key toggles); lifting selects, Space
+//! picks at random while it is open.
+//!
+//! Palm rejection (`palm`) filters the touches before any of this sees them.
 
 use crate::palm::{Palm, PalmMode};
 use crate::picker;
@@ -75,6 +80,11 @@ pub const FX_SLOT: [Slot; 3] = [Slot::Colour, Slot::Space, Slot::Master];
 /// What an empty effect slot's page is called.
 const FX_EMPTY: [&str; 3] = ["COLOUR", "SPACE", "GLUE"];
 
+/// What an empty sequencer slot's page is called (shape, play).
+const SEQ_EMPTY: [&str; 2] = ["SHAPE", "PLAY"];
+/// What an empty modulator slot's page is called.
+const MOD_EMPTY: [&str; MODS] = ["MOD 1", "MOD 2", "MOD 3"];
+
 /// The three modulator slots' modules; `None` = no module there (the slot cannot be used).
 pub type ModDescs = [Option<&'static ModuleDesc>; MODS];
 
@@ -89,11 +99,12 @@ pub fn pages_of(desc: &'static ModuleDesc, seqs: SeqDescs) -> Vec<Page> {
     pages_of_track(desc, seqs, [None; 3], [None; MODS], [false; MODS])
 }
 
-/// Page order: instrument pages, ENV, shape pages, play pages, the pages of each filled
-/// effect slot, the pages of each modulator that is `on`, SONG, SETTINGS, the ROUTING page
-/// of each modulator that is on (the shift layer of its pages: reachable with shift, or by
-/// landing there from the shortcut), and last a blank page for each empty effect slot
-/// (outside the ring: Up/Down reach it).
+/// Page order: instrument pages, ENV, shape pages, play pages (a blank page for an empty
+/// sequencer slot), the pages of each filled effect slot, the pages of each modulator that is
+/// `on`, SONG, SETTINGS, the ROUTING page of each modulator that is on (the shift layer of
+/// its pages: reachable with shift, or by landing there from the shortcut), and last a blank
+/// page for each empty effect or modulator slot (outside the ring; the number keys reach them).
+/// The order does not matter for navigation: [`Session::number_pages`] finds pages by slot.
 pub fn pages_of_track(
     desc: &'static ModuleDesc,
     seqs: SeqDescs,
@@ -116,8 +127,13 @@ pub fn pages_of_track(
     };
     v.extend(env.iter().map(|p| page(Slot::Host)(p)));
     for (i, d) in seqs.iter().enumerate() {
-        if let Some(d) = d {
-            v.extend(d.pages.iter().map(page(Slot::Sequencer(i as u8))));
+        match d {
+            Some(d) => v.extend(d.pages.iter().map(page(Slot::Sequencer(i as u8)))),
+            None => v.push(Page {
+                title: SEQ_EMPTY[i],
+                slot: Slot::Sequencer(i as u8),
+                params: &[],
+            }),
         }
     }
     for (i, d) in fx.iter().enumerate() {
@@ -146,10 +162,19 @@ pub fn pages_of_track(
             });
         }
     }
+    for (i, d) in mods.iter().enumerate() {
+        if d.is_none() {
+            v.push(Page {
+                title: MOD_EMPTY[i],
+                slot: Slot::Modulator(i as u8),
+                params: &[],
+            });
+        }
+    }
     v
 }
 
-/// The blank page of an empty effect slot.
+/// The blank page of an empty slot (effect, sequencer or modulator).
 pub fn is_blank(p: &Page) -> bool {
     p.params.is_empty()
 }
@@ -175,6 +200,23 @@ pub fn is_song(p: &Page) -> bool {
 /// Is this the host's ENV page (the one shift turns into SETTINGS)?
 pub fn is_env(p: &Page) -> bool {
     p.slot == Slot::Host && p.params.first() == Some(&(oqo_engine::host_params::ENV_ATTACK as u8))
+}
+
+/// The number row key as its digit.
+pub fn digit(k: Key) -> Option<u8> {
+    Some(match k {
+        Key::Digit0 => 0,
+        Key::Digit1 => 1,
+        Key::Digit2 => 2,
+        Key::Digit3 => 3,
+        Key::Digit4 => 4,
+        Key::Digit5 => 5,
+        Key::Digit6 => 6,
+        Key::Digit7 => 7,
+        Key::Digit8 => 8,
+        Key::Digit9 => 9,
+        _ => return None,
+    })
 }
 
 fn fx_i(slot: Slot) -> usize {
@@ -279,6 +321,9 @@ pub struct Session {
     /// All keys held (display).
     pub held: Vec<Key>,
     pub touches: Vec<Touch>,
+    /// Modulator page keys (7/8/9) held and used as the shortcut (a touch went with them):
+    /// their release must not turn the page.
+    mod_used: [bool; MODS],
     /// Contacts the palm filter is ignoring right now (the screen shows them dimly).
     pub ignored: Vec<Touch>,
     pub palm: Palm,
@@ -355,6 +400,7 @@ impl Session {
             next_id: 1,
             held: Vec::new(),
             touches: Vec::new(),
+            mod_used: [false; MODS],
             ignored: Vec::new(),
             palm: Palm::new(PalmMode::default()),
             last_note_key: None,
@@ -575,6 +621,9 @@ impl Session {
                     at: None,
                 });
             }
+            if let Some(n) = digit(key) {
+                self.number_up(n);
+            }
             self.note_off(key, out);
             return;
         }
@@ -592,22 +641,6 @@ impl Session {
                 self.fingers.clear();
                 self.picker = None;
                 self.strip_active = [false; STRIPS];
-            }
-            Key::Left | Key::Right if self.shift() => {
-                // shift+arrows: the host pages. ENV (shown as SETTINGS while shift
-                // is down), then SONG; the same key again goes back and forth.
-                let first = self.env_index().or_else(|| {
-                    self.pages.iter().position(|p| {
-                        p.slot == Slot::Host && !is_song(p) && is_routing(p).is_none()
-                    })
-                });
-                let song = self.pages.iter().position(is_song);
-                self.page = match (first, song) {
-                    (Some(f), Some(s)) if self.page == f => s,
-                    (Some(f), _) => f,
-                    (None, Some(s)) => s,
-                    _ => self.page,
-                };
             }
             Key::Left | Key::Right if is_routing(&self.pages[self.page]).is_some() => {
                 // off the ROUTING page, back to the modulator's own pages
@@ -627,7 +660,7 @@ impl Session {
             }
             Key::Equal if !self.cmd_held() => self.cycle(1, out),
             Key::Minus if !self.cmd_held() => self.cycle(-1, out),
-            Key::Up | Key::Down => self.walk_fx(key == Key::Down),
+            k if !self.cmd_held() && digit(k).is_some() => self.number_down(digit(k).unwrap_or(0)),
             Key::Space if self.picker.is_some() => self.pick_random(out),
             Key::Grave => {
                 self.picker_mode = match self.picker_mode {
@@ -643,7 +676,11 @@ impl Session {
             }
             Key::Space => {
                 let slot = match self.pages[self.page].slot {
-                    s @ (Slot::Sequencer(_) | Slot::Modulator(_)) => s,
+                    s @ (Slot::Sequencer(_) | Slot::Modulator(_))
+                        if !is_blank(&self.pages[self.page]) =>
+                    {
+                        s
+                    }
                     _ => Slot::Instrument,
                 };
                 self.click = Some(slot);
@@ -837,6 +874,7 @@ impl Session {
                     let pg = *self.page();
                     if let Some(&p) = pg.params.get(z) {
                         let role = if let Some(m) = self.assign_key() {
+                            self.mod_used[m] = true;
                             self.assign(m, pg.slot, p as u16, out);
                             Some(Role::Assign)
                         } else if let (Some(m), 0) = (is_routing(&pg), z) {
@@ -929,20 +967,67 @@ impl Session {
 
     // ------------------------------------------------------------ swapping modules
 
-    /// Up/Down: the first page of the next (Down) or previous (Up) effect slot, filled or
-    /// not, wrapping; from a page that is not an effect page Down goes to colour, Up to glue.
-    fn walk_fx(&mut self, down: bool) {
-        let cur = FX_SLOT
-            .iter()
-            .position(|&s| s == self.pages[self.page].slot);
-        let to = match (cur, down) {
-            (None, true) => 0,
-            (None, false) => 2,
-            (Some(i), true) => (i + 1) % 3,
-            (Some(i), false) => (i + 2) % 3,
+    /// The pages (indices) a number key leads to: the key belongs to a slot, never to what
+    /// is loaded in it, so the numbers do not shift. 1 shape, 2 play, 3 instrument, 4 ENV (or
+    /// SETTINGS where the module has no host envelope), 5 colour, 6 space, 7/8/9 the
+    /// modulators, 0 SONG, shift+0 the master's glue. An instrument or modulator with several
+    /// pages answers to the same key for all of them.
+    pub fn number_pages(&self, n: u8, shift: bool) -> Vec<usize> {
+        let of = |f: &dyn Fn(&Page) -> bool| -> Vec<usize> {
+            (0..self.pages.len())
+                .filter(|&i| f(&self.pages[i]))
+                .collect()
         };
-        if let Some(i) = self.pages.iter().position(|p| p.slot == FX_SLOT[to]) {
-            self.page = i;
+        match n {
+            1 => of(&|p| p.slot == Slot::Sequencer(0)),
+            2 => of(&|p| p.slot == Slot::Sequencer(1)),
+            3 => of(&|p| p.slot == Slot::Instrument),
+            4 => match self.env_index() {
+                Some(i) => vec![i],
+                None => self.settings_index().into_iter().collect(),
+            },
+            5 => of(&|p| p.slot == Slot::Colour),
+            6 => of(&|p| p.slot == Slot::Space),
+            7..=9 => of(&|p| p.slot == Slot::Modulator(n - 7)),
+            _ if shift => of(&|p| p.slot == Slot::Master),
+            _ => of(&is_song),
+        }
+    }
+
+    /// Goes to the page of number key `n`; the same key again steps through the slot's pages.
+    fn goto_number(&mut self, n: u8) {
+        if let 7..=9 = n {
+            let m = (n - 7) as usize;
+            if self.mods[m].is_some() {
+                self.join(m); // a filled modulator slot has its pages as soon as you go there
+            }
+        }
+        let set = self.number_pages(n, self.shift());
+        let Some(&first) = set.first() else {
+            return;
+        };
+        self.page = match set.iter().position(|&i| i == self.page) {
+            Some(k) => set[(k + 1) % set.len()],
+            None => first,
+        };
+    }
+
+    /// A number key went down. 1-6 and 0 go to their page at once. 7/8/9 wait: held with a
+    /// touch on a strip they aim that modulator there (the touch needs the page you are on),
+    /// and only a tap with no touch goes to the page, on release.
+    fn number_down(&mut self, n: u8) {
+        match n {
+            7..=9 => self.mod_used[(n - 7) as usize] = false,
+            _ => self.goto_number(n),
+        }
+    }
+
+    fn number_up(&mut self, n: u8) {
+        if let 7..=9 = n
+            && !self.mod_used[(n - 7) as usize]
+            && self.captured
+        {
+            self.goto_number(n);
         }
     }
 
@@ -953,6 +1038,7 @@ impl Session {
         match pg.slot {
             Slot::Host if is_env(pg) => Some(Slot::Instrument),
             Slot::Host => None,
+            Slot::Sequencer(_) | Slot::Modulator(_) if is_blank(pg) => None, // the picker's (M7)
             s => Some(s),
         }
     }
@@ -1108,13 +1194,12 @@ impl Session {
 
     // ------------------------------------------------------------ modulation
 
-    /// The modulator (0..3) whose number key is held: the shortcut is active.
+    /// The modulator (0..3) whose page key (7/8/9) is held: the shortcut is active.
     pub fn assign_key(&self) -> Option<usize> {
-        self.held.iter().rev().find_map(|k| match k {
-            Key::Digit1 => Some(0),
-            Key::Digit2 => Some(1),
-            Key::Digit3 => Some(2),
-            _ => None,
+        self.held.iter().rev().find_map(|&k| {
+            digit(k)
+                .filter(|n| (7..=9).contains(n))
+                .map(|n| (n - 7) as usize)
         })
     }
 
@@ -1493,12 +1578,21 @@ mod tests {
     fn an_own_envelope_module_has_settings_minus_what_does_not_apply() {
         let mut s = Session::new(&OWN);
         // no ENV page; SETTINGS is an ordinary page, without a VOICES strip (one voice)
+        let titles: Vec<_> = s.pages.iter().map(|p| p.title).collect();
         assert_eq!(
-            s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-            ["P", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"]
+            titles,
+            [
+                "P", "SHAPE", "PLAY", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE", "MOD 1",
+                "MOD 2", "MOD 3"
+            ]
         );
-        assert_eq!(s.ring_len(), 2, "SONG is reached with shift only");
-        assert_eq!(s.pages[2].params.len(), 3);
+        assert_eq!(s.ring_len(), 2, "SONG is reached with 0 only");
+        assert_eq!(s.pages[4].params.len(), 3);
+        assert_eq!(
+            s.number_pages(4, false),
+            [4],
+            "4 is SETTINGS without a host envelope"
+        );
         let key = |k: Key| {
             InputEvent::Key(oqo_io::KeyEvent {
                 t: Nanos(1),
@@ -1573,11 +1667,25 @@ mod tests {
         assert_eq!(
             titles(&s),
             [
-                "SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"
+                "SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE",
+                "MOD 1", "MOD 2", "MOD 3"
             ]
         );
         // the ring skips SONG and SETTINGS
         assert_eq!(s.ring(), [0, 1, 2, 3]);
+        // number keys: 1 shape, 2 play, 3 instrument, 4 ENV, 0 SONG; wherever you are
+        for (key, title) in [
+            (Key::Digit2, "ARP"),
+            (Key::Digit1, "CHORD"),
+            (Key::Digit4, "ENV"),
+            (Key::Digit0, "SONG"),
+            (Key::Digit3, "SOUND"),
+        ] {
+            let mut o = Vec::new();
+            s.feed(&key_ev(1, key, true), &mut o);
+            s.feed(&key_ev(2, key, false), &mut o);
+            assert_eq!(s.page().title, title);
+        }
         let mut out = Vec::new();
         let press = |s: &mut Session, out: &mut Vec<Command>, k: Key| {
             s.feed(&key_ev(1, k, true), out);
@@ -1589,13 +1697,14 @@ mod tests {
         assert_eq!((s.page().title, s.page().slot), ("ARP", Slot::Sequencer(1)));
         press(&mut s, &mut out, Key::Right);
         assert_eq!(s.page().title, "SOUND", "the ring wraps");
-        // shift+arrow: ENV, then SONG, then ENV again
+        // 4 = ENV (SETTINGS while shift is held), 0 = SONG
         s.feed(&key_ev(3, Key::LeftShift, true), &mut out);
-        press(&mut s, &mut out, Key::Right);
+        press(&mut s, &mut out, Key::Digit4);
         assert_eq!(s.pages[s.page].title, "ENV");
-        press(&mut s, &mut out, Key::Right);
-        assert_eq!(s.pages[s.page].title, "SONG");
+        assert_eq!(s.page().title, "SETTINGS");
         s.feed(&key_ev(4, Key::LeftShift, false), &mut out);
+        press(&mut s, &mut out, Key::Digit0);
+        assert_eq!(s.pages[s.page].title, "SONG");
         // plain arrows re-enter the ring from SONG at either end
         press(&mut s, &mut out, Key::Left);
         assert_eq!(s.page().title, "ARP");
@@ -1667,13 +1776,9 @@ mod tests {
     fn key_and_scale_strips_move_the_grid_scale() {
         let mut s = seq_session();
         let mut out = Vec::new();
-        // SONG: strip 1 = KEY (12 choices, relative), strip 2 = SCALE (8, absolute zones)
-        s.feed(&key_ev(1, Key::LeftShift, true), &mut out);
-        for ms in [2, 4] {
-            s.feed(&key_ev(ms, Key::Right, true), &mut out);
-            s.feed(&key_ev(ms + 1, Key::Right, false), &mut out);
-        }
-        s.feed(&key_ev(6, Key::LeftShift, false), &mut out);
+        // SONG (0): strip 1 = KEY (12 choices, relative), strip 2 = SCALE (8, absolute zones)
+        s.feed(&key_ev(2, Key::Digit0, true), &mut out);
+        s.feed(&key_ev(3, Key::Digit0, false), &mut out);
         assert_eq!(s.page().title, "SONG");
         assert_eq!(s.scale, DEFAULT_SCALE);
         s.feed(&frame(10, 0.6, 0.06, TouchPhase::Began), &mut out); // SCALE zone 0 = MAJOR

@@ -1,5 +1,5 @@
 {"oqo_input_log":1}
-{"key":{"t":1000100000000,"key":"Digit1","down":true}}
+{"key":{"t":1000100000000,"key":"Digit7","down":true}}
 {"touch":{"t":1000200000000,"touches":[{"id":1,"phase":"Began","x":0.1,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000208000000,"touches":[{"id":1,"phase":"Touching","x":0.1,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000216000000,"touches":[{"id":1,"phase":"Touching","x":0.1,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
@@ -22,7 +22,7 @@
 {"touch":{"t":1000352000000,"touches":[{"id":1,"phase":"Touching","x":0.1,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000360000000,"touches":[{"id":1,"phase":"Ended","x":0.1,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000360000000,"touches":[]}}
-{"key":{"t":1000500000000,"key":"Digit1","down":false}}
+{"key":{"t":1000500000000,"key":"Digit7","down":false}}
 {"touch":{"t":1000700000000,"touches":[{"id":2,"phase":"Began","x":0.35,"y":0.72,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000708000000,"touches":[{"id":2,"phase":"Touching","x":0.35,"y":0.72,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000716000000,"touches":[{"id":2,"phase":"Touching","x":0.35,"y":0.72,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
@@ -45,8 +45,8 @@
 {"touch":{"t":1000852000000,"touches":[{"id":2,"phase":"Touching","x":0.35,"y":0.72,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000860000000,"touches":[{"id":2,"phase":"Ended","x":0.35,"y":0.72,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1000860000000,"touches":[]}}
-{"key":{"t":1001100000000,"key":"Right","down":true}}
-{"key":{"t":1001130000000,"key":"Right","down":false}}
+{"key":{"t":1001100000000,"key":"Digit7","down":true}}
+{"key":{"t":1001130000000,"key":"Digit7","down":false}}
 {"touch":{"t":1001300000000,"touches":[{"id":3,"phase":"Began","x":0.1,"y":0.703808,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001308000000,"touches":[{"id":3,"phase":"Touching","x":0.1,"y":0.703808,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001316000000,"touches":[{"id":3,"phase":"Touching","x":0.1,"y":0.703808,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
@@ -69,8 +69,8 @@
 {"touch":{"t":1001452000000,"touches":[{"id":3,"phase":"Touching","x":0.1,"y":0.703808,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001460000000,"touches":[{"id":3,"phase":"Ended","x":0.1,"y":0.703808,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001460000000,"touches":[]}}
-{"key":{"t":1001700000000,"key":"Left","down":true}}
-{"key":{"t":1001730000000,"key":"Left","down":false}}
+{"key":{"t":1001700000000,"key":"Digit4","down":true}}
+{"key":{"t":1001730000000,"key":"Digit4","down":false}}
 {"touch":{"t":1001900000000,"touches":[{"id":4,"phase":"Began","x":0.6,"y":0.95,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001908000000,"touches":[{"id":4,"phase":"Touching","x":0.6,"y":0.95,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1001916000000,"touches":[{"id":4,"phase":"Touching","x":0.6,"y":0.95,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
@@ -94,9 +94,9 @@
 {"touch":{"t":1002060000000,"touches":[{"id":4,"phase":"Ended","x":0.6,"y":0.95,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1002060000000,"touches":[]}}
 {"key":{"t":1002300000000,"key":"Z","down":true}}
-{"key":{"t":1003200000000,"key":"Left","down":true}}
-{"key":{"t":1003230000000,"key":"Left","down":false}}
-{"key":{"t":1004400000000,"key":"Digit2","down":true}}
+{"key":{"t":1003200000000,"key":"Digit3","down":true}}
+{"key":{"t":1003230000000,"key":"Digit3","down":false}}
+{"key":{"t":1004400000000,"key":"Digit8","down":true}}
 {"touch":{"t":1004500000000,"touches":[{"id":5,"phase":"Began","x":0.35,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1004508000000,"touches":[{"id":5,"phase":"Touching","x":0.35,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1004516000000,"touches":[{"id":5,"phase":"Touching","x":0.35,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
@@ -119,5 +119,5 @@
 {"touch":{"t":1004652000000,"touches":[{"id":5,"phase":"Touching","x":0.35,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1004660000000,"touches":[{"id":5,"phase":"Ended","x":0.35,"y":0.5,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1004660000000,"touches":[]}}
-{"key":{"t":1004800000000,"key":"Digit2","down":false}}
+{"key":{"t":1004800000000,"key":"Digit8","down":false}}
 {"key":{"t":1007000000000,"key":"Z","down":false}}

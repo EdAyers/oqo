@@ -1,4 +1,4 @@
-//! The modulation surface: the hold-1/2/3 shortcut, ROUTING on shift, the 2D target
+//! The modulation surface: the hold-7/8/9 shortcut, ROUTING on shift, the 2D target
 //! picker and its list variant, all as a pure function of the input log.
 
 use oqo::demo::Builder;
@@ -56,7 +56,7 @@ fn holding_a_number_and_touching_a_strip_aims_that_modulator_and_lands_on_routin
         "no modulator pages until one is aimed"
     );
     let mut b = Builder::default();
-    assign(&mut b, 0.0, Key::Digit2, 0.35, 1); // strip 1 of FILTER = RES
+    assign(&mut b, 0.0, Key::Digit8, 0.35, 1); // strip 1 of FILTER = RES
     b.evs.sort_by_key(|e| e.t().0);
     let out = feed(&mut s, &b.evs);
     // RES is the saw's second param, so choice 2; the table has the saw's params first
@@ -74,21 +74,22 @@ fn holding_a_number_and_touching_a_strip_aims_that_modulator_and_lands_on_routin
     assert_eq!(
         titles(&s),
         [
-            "SOUND", "ENV", "WAVE", "SONG", "SETTINGS", "ROUTING", "COLOUR", "SPACE", "GLUE"
+            "SOUND", "ENV", "SHAPE", "PLAY", "WAVE", "SONG", "SETTINGS", "ROUTING", "COLOUR",
+            "SPACE", "GLUE"
         ]
     );
     assert_eq!(is_routing(&s.pages[s.page]), Some(1));
     assert_eq!(s.pages[s.page].slot, Slot::Host);
     // modulator pages are in the ring, ROUTING is not
-    assert_eq!(s.ring(), [0, 1, 2]);
-    assert_eq!(s.pages[2].slot, Slot::Modulator(1));
+    assert_eq!(s.ring(), [0, 1, 4]);
+    assert_eq!(s.pages[4].slot, Slot::Modulator(1));
 }
 
 #[test]
 fn shift_on_a_modulator_page_shows_its_routing_and_arrows_leave_routing() {
     let mut s = track().session();
     let mut b = Builder::default();
-    assign(&mut b, 0.0, Key::Digit1, 0.1, 1);
+    assign(&mut b, 0.0, Key::Digit7, 0.1, 1);
     let mut out = feed(&mut s, &{
         b.evs.sort_by_key(|e| e.t().0);
         b.evs
@@ -125,7 +126,7 @@ fn a_strip_that_cannot_be_modulated_ignores_the_shortcut() {
     // use the saw's page after the shortcut put modulator 1 on, aiming modulator 2 at it.
     let mut s = track().session();
     let mut b = Builder::default();
-    assign(&mut b, 0.0, Key::Digit1, 0.1, 1);
+    assign(&mut b, 0.0, Key::Digit7, 0.1, 1);
     let mut out = feed(&mut s, &{
         b.evs.sort_by_key(|e| e.t().0);
         b.evs
@@ -134,7 +135,7 @@ fn a_strip_that_cannot_be_modulated_ignores_the_shortcut() {
     s.feed(&demo_key(Key::Right, false), &mut out);
     out.clear();
     let mut b = Builder::default();
-    assign(&mut b, 1000.0, Key::Digit2, 0.35, 2); // strip 2 = SHAPE: stepped
+    assign(&mut b, 1000.0, Key::Digit8, 0.35, 2); // strip 2 = SHAPE: stepped
     assert_eq!(
         feed(&mut s, &{
             b.evs.sort_by_key(|e| e.t().0);
@@ -150,7 +151,7 @@ fn a_strip_that_cannot_be_modulated_ignores_the_shortcut() {
     assert_eq!(s.page().title, "WAVE", "and the page does not move");
     // but modulator 2 may aim at modulator 1's RATE (a lower slot): the cheap acyclic rule
     let mut b = Builder::default();
-    assign(&mut b, 2000.0, Key::Digit2, 0.1, 3);
+    assign(&mut b, 2000.0, Key::Digit8, 0.1, 3);
     feed(&mut s, &{
         b.evs.sort_by_key(|e| e.t().0);
         b.evs
@@ -163,7 +164,7 @@ fn a_strip_that_cannot_be_modulated_ignores_the_shortcut() {
     let mut b = Builder::default();
     s.feed(&demo_key(Key::Right, true), &mut Vec::new());
     s.feed(&demo_key(Key::Right, false), &mut Vec::new());
-    assign(&mut b, 3000.0, Key::Digit1, 0.1, 4); // ~1 PHASE page: PHASE
+    assign(&mut b, 3000.0, Key::Digit7, 0.1, 4); // ~1 PHASE page: PHASE
     feed(&mut s, &{
         b.evs.sort_by_key(|e| e.t().0);
         b.evs
@@ -177,7 +178,7 @@ fn on_routing(mode: PickerMode) -> Session {
     t.picker = mode;
     let mut s = t.session();
     let mut b = Builder::default();
-    assign(&mut b, 0.0, Key::Digit1, 0.1, 1);
+    assign(&mut b, 0.0, Key::Digit7, 0.1, 1);
     b.evs.sort_by_key(|e| e.t().0);
     feed(&mut s, &b.evs);
     assert_eq!(s.page().title, "ROUTING");
@@ -356,7 +357,7 @@ fn the_picker_screens_render_and_name_the_highlighted_target() {
         t.picker = mode;
         let mut b = Builder::default();
         b.key(0.0, Key::Z, true);
-        assign(&mut b, 100.0, Key::Digit1, 0.1, 1);
+        assign(&mut b, 100.0, Key::Digit7, 0.1, 1);
         // the finger wanders over the map (or slides down the list), a click-dice in between
         let pts: Vec<(f32, f32)> = match mode {
             PickerMode::Map => vec![(0.1, 0.9), (0.1, 0.45), (0.3, 0.3), (0.7, 0.9), (0.8, 0.3)],

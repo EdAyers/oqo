@@ -858,20 +858,13 @@ pub fn view(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec<
                 }
             }
         }
-        // the real screen. Down from the first page walks colour > space > glue, Up from there
-        // goes to glue: the effect's page is reached without knowing the instrument's page count
+        // the real screen. 5 is colour, 6 space, shift+0 glue: the effect's page is reached
+        // by its number, without knowing the instrument's page count
         let t = track(entry);
         let mut b = Builder::default();
         b.key(50.0, Key::Z, true);
         b.key(80.0, Key::H, true);
-        match slot_index(d) {
-            0 => b.tap(300.0, Key::Down, 30.0),
-            1 => {
-                b.tap(300.0, Key::Down, 30.0);
-                b.tap(400.0, Key::Down, 30.0);
-            }
-            _ => b.tap(300.0, Key::Up, 30.0),
-        }
+        go_to_slot(&mut b, 300.0, slot_index(d));
         // a strip dragged on the first page (the finger travels, the value follows)
         b.drag(900.0, 300.0, &[(1, 0.1, 0.2)], &[(1, 0.1, 0.9)]);
         b.key(1900.0, Key::H, false);
@@ -940,14 +933,7 @@ pub fn view(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec<
             let empty = {
                 let t0 = empty_track(entry);
                 let mut b = Builder::default();
-                match slot_index(d) {
-                    0 => b.tap(100.0, Key::Down, 30.0),
-                    1 => {
-                        b.tap(100.0, Key::Down, 30.0);
-                        b.tap(200.0, Key::Down, 30.0);
-                    }
-                    _ => b.tap(100.0, Key::Up, 30.0),
-                }
+                go_to_slot(&mut b, 100.0, slot_index(d));
                 b.tap(500.0, Key::Space, 20.0);
                 b.evs.sort_by_key(|e| e.t().0);
                 let rp = replay::run_track(
@@ -1052,4 +1038,17 @@ pub fn demo_wav(entry: &'static ModuleEntry, dir: &Path) -> std::io::Result<Opti
     let p = dir.join("demo.wav");
     analysis::write_wav(&p, &l, &r, SR as u32).map_err(std::io::Error::other)?;
     Ok(Some(p))
+}
+
+/// Keys that turn to an effect slot's page: 5 colour, 6 space, shift+0 glue.
+fn go_to_slot(b: &mut Builder, ms: f64, slot: usize) {
+    match slot {
+        0 => b.tap(ms, Key::Digit5, 30.0),
+        1 => b.tap(ms, Key::Digit6, 30.0),
+        _ => {
+            b.key(ms - 20.0, Key::LeftShift, true);
+            b.tap(ms, Key::Digit0, 30.0);
+            b.key(ms + 50.0, Key::LeftShift, false);
+        }
+    }
 }

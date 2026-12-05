@@ -34,6 +34,22 @@ pub fn empty_effect(c: &mut dyn Canvas, name: &str) {
     }
 }
 
+/// An empty sequencer or modulator slot's stage: what the slot is, what can go in it (the
+/// picker, M7, is where it gets loaded).
+pub fn empty_slot(c: &mut dyn Canvas, name: &str, what: &str, can_go: &[&str]) {
+    let (w, h) = c.size();
+    if w < 12 || h < 4 {
+        return;
+    }
+    c.text(0, 0, &format!("{name}: empty. {what}"), 0.7);
+    c.text(0, 2, &format!("can go here: {}", can_go.join("  ")), 0.45);
+    c.text(0, 3, "(loading modules here comes with the picker)", 0.3);
+    let (pw, ph) = (w as i32 * 2, h as i32 * 4);
+    for x in 0..pw {
+        c.dot(x, ph / 2, 0.25);
+    }
+}
+
 /// The exponential used for decay and release: 60 dB over the segment.
 const K: f32 = 6.9;
 

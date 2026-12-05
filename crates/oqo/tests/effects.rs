@@ -127,13 +127,12 @@ fn key_ev(b: &mut Builder, ms: f64, k: Key) {
 fn an_lfo_can_aim_at_the_delay_feedback_from_the_map_and_it_moves() {
     let t = with_delay().with_mods([Some(&oqo_mod_lfo::ENTRY), None, None]);
     let mut b = Builder::default();
-    // Down once: COLOUR (empty); again: SPACE, the delay's ECHO page
-    key_ev(&mut b, 100.0, Key::Down);
-    key_ev(&mut b, 200.0, Key::Down);
-    // hold 1, touch strip 1 (FEEDBK): LFO 1 aims at it
-    b.key(400.0, Key::Digit1, true);
+    // 6 is SPACE, the delay's ECHO page
+    key_ev(&mut b, 200.0, Key::Digit6);
+    // hold 7, touch strip 1 (FEEDBK): LFO 1 aims at it
+    b.key(400.0, Key::Digit7, true);
     b.drag(500.0, 100.0, &[(1, 0.35, 0.5)], &[(1, 0.35, 0.5)]);
-    b.key(800.0, Key::Digit1, false);
+    b.key(800.0, Key::Digit7, false);
     // keep the log going for 2.5 s
     b.key(2800.0, Key::Z, true);
     b.key(2900.0, Key::Z, false);
@@ -183,15 +182,17 @@ fn keys_swap_modules_live_and_everything_comes_back_to_be_freed_off_the_audio_th
     let t = Track::new(saw()).with_mods([Some(&oqo_mod_lfo::ENTRY), None, None]);
     let mut b = Builder::default();
     b.key(100.0, Key::Z, true); // a held note through all of it
-    key_ev(&mut b, 300.0, Key::Down); // COLOUR (empty)
+    key_ev(&mut b, 300.0, Key::Digit5); // COLOUR (empty)
     key_ev(&mut b, 500.0, Key::Equal); // drive in
     key_ev(&mut b, 900.0, Key::Equal); // drive -> empty
     key_ev(&mut b, 1100.0, Key::Equal); // drive again
-    key_ev(&mut b, 1300.0, Key::Down); // SPACE
+    key_ev(&mut b, 1300.0, Key::Digit6); // SPACE
     key_ev(&mut b, 1400.0, Key::Equal); // delay in
-    key_ev(&mut b, 1500.0, Key::Down); // GLUE
+    b.key(1450.0, Key::LeftShift, true);
+    key_ev(&mut b, 1500.0, Key::Digit0); // shift+0: GLUE
+    b.key(1550.0, Key::LeftShift, false);
     key_ev(&mut b, 1600.0, Key::Equal); // glue in
-    key_ev(&mut b, 1800.0, Key::Right); // re-enter the ring at the instrument
+    key_ev(&mut b, 1800.0, Key::Digit3); // the instrument
     key_ev(&mut b, 1900.0, Key::Equal); // saw -> fm
     key_ev(&mut b, 2300.0, Key::Minus); // fm -> saw
     key_ev(&mut b, 2700.0, Key::Minus); // saw -> (last instrument), wraps
@@ -270,14 +271,12 @@ fn keys_swap_modules_live_and_everything_comes_back_to_be_freed_off_the_audio_th
 fn emptying_a_slot_a_modulator_aimed_at_leaves_it_off_in_the_session_and_in_the_engine() {
     let t = with_delay().with_mods([Some(&oqo_mod_lfo::ENTRY), None, None]);
     let mut b = Builder::default();
-    key_ev(&mut b, 100.0, Key::Down);
-    key_ev(&mut b, 200.0, Key::Down); // SPACE
-    b.key(400.0, Key::Digit1, true);
+    key_ev(&mut b, 200.0, Key::Digit6); // SPACE
+    b.key(400.0, Key::Digit7, true);
     b.drag(500.0, 100.0, &[(1, 0.35, 0.5)], &[(1, 0.35, 0.5)]);
-    b.key(800.0, Key::Digit1, false);
+    b.key(800.0, Key::Digit7, false);
     // ROUTING is where the shortcut lands: go back to the delay's page and empty the slot
-    key_ev(&mut b, 1000.0, Key::Down); // from ROUTING: COLOUR (blank)
-    key_ev(&mut b, 1100.0, Key::Down); // SPACE
+    key_ev(&mut b, 1100.0, Key::Digit6); // SPACE
     key_ev(&mut b, 1300.0, Key::Minus); // delay -> empty
     b.key(2000.0, Key::Z, true);
     b.key(2100.0, Key::Z, false);
@@ -314,14 +313,16 @@ fn the_effect_pages_render_and_the_frames_are_looked_at() {
     let mut b = Builder::default();
     b.key(100.0, Key::Z, true);
     b.key(150.0, Key::H, true);
-    // Down: the colour slot's page (the instrument's page count does not matter), then Right
-    // turns through ECHO and GLUE
-    key_ev(&mut b, 400.0, Key::Down);
+    // 5: the colour slot's page (the instrument's page count does not matter), then 6 ECHO
+    // and shift+0 GLUE
+    key_ev(&mut b, 400.0, Key::Digit5);
     // DRIVE: push the strip
     b.drag(800.0, 200.0, &[(1, 0.1, 0.3)], &[(1, 0.1, 0.8)]);
-    key_ev(&mut b, 1200.0, Key::Right); // ECHO
+    key_ev(&mut b, 1200.0, Key::Digit6); // ECHO
     b.drag(1400.0, 200.0, &[(1, 0.35, 0.3)], &[(1, 0.35, 0.7)]);
-    key_ev(&mut b, 1800.0, Key::Right); // GLUE
+    b.key(1750.0, Key::LeftShift, true);
+    key_ev(&mut b, 1800.0, Key::Digit0); // GLUE
+    b.key(1850.0, Key::LeftShift, false);
     b.drag(2000.0, 200.0, &[(1, 0.1, 0.9)], &[(1, 0.1, 0.5)]);
     b.key(2800.0, Key::Z, false);
     b.key(2800.0, Key::H, false);

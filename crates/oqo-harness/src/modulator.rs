@@ -604,9 +604,9 @@ pub fn view(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec<
         let t = track(entry);
         let mut b = Builder::default();
         b.key(50.0, Key::Z, true);
-        b.key(100.0, Key::Digit1, true);
+        b.key(100.0, Key::Digit7, true);
         b.drag(150.0, 100.0, &[(1, 0.1, 0.5)], &[(1, 0.1, 0.5)]);
-        b.key(400.0, Key::Digit1, false);
+        b.key(400.0, Key::Digit7, false);
         b.tap(500.0, Key::Right, 30.0);
         b.key(1200.0, Key::LeftShift, true);
         b.key(1700.0, Key::LeftShift, false);

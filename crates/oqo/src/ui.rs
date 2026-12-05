@@ -9,12 +9,16 @@
 //! ```
 
 use crate::host_stage;
-use crate::session::{Page, PickerMode, STRIPS, Session, is_env, is_routing, is_song};
+use crate::session::{PickerMode, STRIPS, Session, is_blank, is_env, is_routing, is_song};
 use oqo_engine::Snapshot;
 use oqo_engine::host_params::MODS;
 use oqo_gfx::scene::{COLS, Cell, ROWS, Scene, put, set_dot};
 use oqo_io::Key;
 use oqo_module::{Canvas, Kind, ParamDesc, ParamKind, Slot, Unit, View, ViewCtx};
+
+/// The hint line (must fit the window: 92 cells).
+pub const FOOTER: &str =
+    "1-0 page  shift: 4 settings 7-9 routing 0 glue  hold 7-9+strip: modulate  -/= swap tab tempo";
 
 pub const STAGE: (usize, usize, usize, usize) = (2, 4, 92, 9);
 const PX: usize = 2;
@@ -212,17 +216,6 @@ pub fn build(
     )
 }
 
-/// A tab's text: modulator pages carry their slot (`~1 WAVE`).
-fn tab_title(p: &Page) -> String {
-    match p.slot {
-        Slot::Modulator(i) => format!("~{} {}", i + 1, p.title),
-        _ => match is_routing(p) {
-            Some(i) => format!("~{} {}", i + 1, p.title),
-            None => p.title.to_string(),
-        },
-    }
-}
-
 /// Effective plain value of a param on any page (what the DSP got, modulation included).
 fn effective(snap: &Snapshot, slot: Slot, param: u16) -> Option<f32> {
     let p = param as usize;
@@ -285,25 +278,64 @@ fn build_inner(
         if s.captured { 0.6 } else { 1.0 },
     );
     put(&mut cells, 2, 2, &"=".repeat(COLS - 4), 0.3);
+    // the page tabs: every slot with its number key. The number belongs to the slot, so it
+    // never moves; an empty slot is dim. Shift+0 is the master's glue.
     let mut x = 2;
-    let ring = s.ring();
-    // SONG is outside the ring: it shows only while you are on it
-    let shown: Vec<usize> = ring
-        .iter()
-        .copied()
-        .chain((!ring.contains(&s.page)).then_some(s.page))
-        .collect();
-    for i in shown {
-        let on = i == s.page;
-        // holding shift on ENV shows SETTINGS in its place
-        let title = if on {
-            tab_title(s.page())
+    for (n, shift) in [
+        (1, false),
+        (2, false),
+        (3, false),
+        (4, false),
+        (5, false),
+        (6, false),
+        (7, false),
+        (8, false),
+        (9, false),
+        (0, false),
+        (0, true),
+    ] {
+        let set = s.number_pages(n, shift);
+        // (a modulator's ROUTING is a host page, but it is that modulator's shift layer)
+        let on = set.contains(&s.page)
+            || ((7..=9).contains(&n) && is_routing(&s.pages[s.page]) == Some((n - 7) as usize));
+        let key = if shift {
+            format!("S+{n}")
         } else {
-            tab_title(&s.pages[i])
+            n.to_string()
         };
-        let label = if on { format!("[{title}]") } else { title };
-        put(&mut cells, x, 3, &label, if on { 1.0 } else { 0.35 });
-        x += label.len() + 3;
+        let dormant = (7..=9)
+            .contains(&n)
+            .then(|| s.mods[(n - 7) as usize])
+            .flatten();
+        let (title, level) = match (set.first(), dormant) {
+            // a filled modulator that was never aimed has no pages yet: its name, dim
+            (None, Some(d)) => (d.name.to_string(), 0.3),
+            (None, None) => (String::new(), 0.12),
+            (Some(&first), _) => {
+                let p = if on { s.page() } else { &s.pages[first] };
+                let title = match set.iter().position(|&i| i == s.page) {
+                    Some(k) if set.len() > 1 => format!("{} {}/{}", p.title, k + 1, set.len()),
+                    _ => p.title.to_string(),
+                };
+                let level = if on {
+                    1.0
+                } else if is_blank(p) {
+                    0.2
+                } else {
+                    0.4
+                };
+                (title, level)
+            }
+        };
+        let label = if title.is_empty() {
+            format!("{key} -")
+        } else if on {
+            format!("[{key} {title}]")
+        } else {
+            format!("{key} {title}")
+        };
+        put(&mut cells, x, 3, &label, level);
+        x += label.chars().count() + 2;
     }
 
     // stage: the module's own drawing
@@ -339,7 +371,25 @@ fn build_inner(
             w,
             h,
         };
-        if let Slot::Sequencer(i) = page.slot {
+        if is_blank(page) && matches!(page.slot, Slot::Sequencer(_) | Slot::Modulator(_)) {
+            let (what, kind) = match page.slot {
+                Slot::Sequencer(0) => ("Notes pass straight through.", Kind::Sequencer),
+                Slot::Sequencer(_) => ("Notes pass straight through.", Kind::Sequencer),
+                _ => (
+                    "A modulator moves a param by itself.",
+                    Kind::Modulator {
+                        polarity: oqo_module::Polarity::Bipolar,
+                        sidechain: false,
+                    },
+                ),
+            };
+            let names: Vec<&str> = oqo_modules::REGISTRY
+                .iter()
+                .filter(|e| std::mem::discriminant(&e.desc.kind) == std::mem::discriminant(&kind))
+                .map(|e| e.desc.name)
+                .collect();
+            host_stage::empty_slot(&mut c, page.title, what, &names);
+        } else if let Slot::Sequencer(i) = page.slot {
             if let Some(v) = seq_views[i as usize & 1].as_mut() {
                 v.draw(&ctx, &mut c);
             }
@@ -449,19 +499,13 @@ fn build_inner(
             2,
             ROWS - 1,
             &format!(
-                "MOD {}: touch any strip to aim modulator {} at it",
-                m + 1,
+                "hold {}: touch any strip to aim modulator ~{} at it   (let go without touching: its page)",
+                m + 7,
                 m + 1
             ),
             1.0,
         ),
-        None => put(
-            &mut cells,
-            2,
-            ROWS - 1,
-            "<- -> page  up/dn fx  - = swap  shift: settings  hold 1/2/3 + strip: modulate  tab tempo",
-            0.3,
-        ),
+        None => put(&mut cells, 2, ROWS - 1, FOOTER, 0.3),
     }
     // no beat pulse on the screen edge (Ed: maybe later, with experimentation; see plans/ux.md)
     Scene {
@@ -800,4 +844,12 @@ fn keyboard(cells: &mut [Cell], s: &Session) {
         &format!("fingers {}", s.touches.len()),
         0.5,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_footer_fits_the_window() {
+        assert!(super::FOOTER.chars().count() <= oqo_gfx::scene::COLS - 4);
+    }
 }

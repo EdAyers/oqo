@@ -15,11 +15,7 @@ static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
 fn session_events() -> Vec<InputEvent> {
     let mut b = Builder::default();
-    b.tap(0.0, Key::Right, 40.0); // FILTER -> OSC (saw) / the only page (fm)
-    b.tap(100.0, Key::Right, 40.0); // -> ENV (saw)
-    b.tap(200.0, Key::Right, 40.0); // saw: back to FILTER; fm: ENV
-    b.tap(300.0, Key::Right, 40.0); // saw: OSC; fm: back to its page
-    b.tap(400.0, Key::Right, 40.0); // saw: ENV
+    b.tap(0.0, Key::Digit4, 40.0); // 4 = ENV, whatever the instrument's own pages are
     b.key(500.0, Key::Z, true);
     b.key(520.0, Key::D, true);
     b.key(540.0, Key::C, true);
@@ -91,18 +87,19 @@ fn shift_turns_env_into_settings_and_strips_drive_the_host_params() {
 }
 
 #[test]
-fn settings_is_a_shift_layer_not_a_ring_page_and_shift_arrows_reach_it() {
-    // ←/→ never lands on SETTINGS (the shift layer of ENV) or SONG (shift+→ twice)
+fn settings_is_a_shift_layer_not_a_ring_page_and_number_keys_reach_it() {
+    // ←/→ never lands on SETTINGS (the shift layer of ENV) or SONG (key 0)
     let s = Session::new(oqo_mod_saw::ENTRY.desc);
     assert_eq!(
         s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-        // (the empty effect slots are blank pages at the end, outside the ring)
+        // (empty slots are blank pages at the end, outside the ring)
         [
-            "SOUND", "ENV", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"
+            "SOUND", "ENV", "SHAPE", "PLAY", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE",
+            "MOD 1", "MOD 2", "MOD 3"
         ]
     );
     assert_eq!(s.ring_len(), 2);
-    // shift+→ jumps to the host pages from anywhere
+    // shift+4 is SETTINGS from anywhere (ENV while shift is not held), 0 is SONG
     let mut s = s;
     let mut out = Vec::new();
     let key = |k: Key, down: bool| {
@@ -113,10 +110,13 @@ fn settings_is_a_shift_layer_not_a_ring_page_and_shift_arrows_reach_it() {
         })
     };
     s.feed(&key(Key::LeftShift, true), &mut out);
-    s.feed(&key(Key::Right, true), &mut out);
+    s.feed(&key(Key::Digit4, true), &mut out);
     assert_eq!(s.page().title, "SETTINGS");
+    s.feed(&key(Key::Digit4, false), &mut out);
     s.feed(&key(Key::LeftShift, false), &mut out);
     assert_eq!(s.page().title, "ENV");
+    s.feed(&key(Key::Digit0, true), &mut out);
+    assert_eq!(s.page().title, "SONG");
 }
 
 fn frames_for(entry: &'static ModuleEntry) {
