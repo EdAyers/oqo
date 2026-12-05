@@ -63,9 +63,11 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
 - `id` is forever (presets key on it); `name` ≤ 7 chars (a strip label).
 - **Defaults are plain units** (Hz, cents, index), not 0..1.
 - Curves: `Linear`; `Exp` (equal travel = equal ratio: cutoff, rate; needs
-  `min > 0`); `Pow(k)` (resolution at the low end: drive, vibrato).
-- ≤ 4 params per page, ≤ 3 pages (so ≤ 12 params); every param on exactly one
-  page. Prefer 4-8 params in total. Strip 1..4 = left to right.
+  `min > 0`); `Pow(k)` (resolution at the low end: drive, depth).
+- **One page of at most four params** (the OP-1 rule: a synth has four knobs, no
+  hidden screens); `validate` refuses a fifth param or a second page, and says why.
+  Strip 1..4 = left to right. Host pages (ENV, SETTINGS, ROUTING, SONG) don't count.
+  See [Choosing your four](#choosing-your-four).
 - **A param's meaning never depends on another param** (no "if mode == x then
   cutoff means...". Split it instead).
 - Keep `p::NAME` in `lib.rs` equal to the index in `PARAMS`.
@@ -74,6 +76,28 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
   (Opt out with `EnvPolicy::Own`: then your voice must return
   `VoiceStatus::Done` when silent.)
 - `ModuleDesc::validate()` checks all of the above (the harness runs it).
+
+### Choosing your four
+
+Four strips are a small space, so spend them on the *largest, most interesting* space the
+module has. In order:
+
+1. **List everything you would like to expose, then cut.** Ask of each: does moving it
+   across its whole travel change the sound in a way you would *play*? A param that only
+   matters in a corner (a second filter's tilt, a 5 Hz vibrato at 0) goes first.
+2. **No dead zones.** Every part of a strip should do something audible. If half the
+   travel is inaudible, narrow the range or fold the param.
+3. **Fix what is not worth a strip.** A constant chosen well (the saw's drive) beats a
+   strip nobody touches; say in `desc.rs` that it is fixed and why.
+4. **Fold two related things into one strip** only when it is *one mapping*: one param
+   that is musically one idea (the chord's TYPE lists DYAD ... 9TH and SUS2/SUS4 on one
+   stepped strip; the LFO's RATE is Hz with tempo detents). Never "if mode is x then this
+   strip means y": a param's meaning does not depend on another.
+5. **Modifiers and the host already own some jobs**: ctrl/opt on a key (chord's 7th and
+   sus4), ENV and SETTINGS (attack, release, voices, glide), the action click (RETRIG,
+   LATCH). Do not spend a strip on what one of those covers.
+6. Check it on the PNGs and `demo.wav`: sweep each strip and ask whether you would miss
+   it.
 
 ## 3. The DSP (`voice.rs`)
 
@@ -326,7 +350,7 @@ with its sample, for asserting that notes land on the beat.
 
 A modulator makes a control signal: an LFO, a random walk, later an envelope or an
 audio follower. The track has three slots; a filled slot sleeps (it is not even run)
-until something is aimed at it. `crates/oqo-mod-lfo` is the reference (synced rate,
+until something is aimed at it. `crates/oqo-mod-lfo` is the reference (one RATE strip: Hz with tempo detents,
 seeded random shapes, a view drawn from telemetry only); `crates/oqo-mod-template-mod`
 is the scaffold.
 
@@ -361,12 +385,18 @@ recordable). You never know what you modulate.
   wrap), so an exponential cutoff is modulated in octaves. Out-of-range values are
   clamped by the host, and the harness fails you for them anyway.
 - **Time:** `ctx.transport.beat` is the beat at the start of this call (exact, whatever
-  the callback size). A synced LFO is a function of it:
+  the callback size). A tempo-locked LFO is a function of it:
   `phase = (beat + frames / frames_per_beat) / cycle_beats` plus an anchor you reset on
   RETRIG; a free one advances `phase += rate * frames / sr`. Advance by `ctx.frames`, never
   once per call (the `chunks` check). Keep phases in `f64` and **never let a phase that
   is just below a cycle round up to exactly 1.0 in `f32`** (it reads as the start of the
   next cycle: the LFO had exactly this bug).
+- **Rate that is free *and* tempo-synced in one strip** (the LFO's RATE): a log Hz param
+  whose value near a division's rate at the current tempo (within 12%) *is* that division.
+  The module keeps `lock: Option<(division, rate_when_locked)>`: while the param is
+  untouched (within 0.4%) the lock holds, so a snapped rate follows tempo changes; when
+  it moves the lock is decided again. The mapping of the param never changes; only the
+  module's behaviour near a detent does. Publish the lock in telemetry for the view.
 - `actions`: the click while your page is shown (Space for now): `Press`/`Release`;
   ignore a `Release` you never saw a `Press` for. Delivered with the next cell.
 - `notes` is empty and `sidechain` is `None` for now (key-sync and the audio follower are
@@ -395,7 +425,7 @@ session (shortcut, picker) and the screen all use it.
 | `descriptor` | `validate()` fails | read the message |
 | `range` | a value (or a telemetry word) is NaN/inf or outside the polarity's range, at default, all-0/1/0.5, every choice of every stepped param, 40/120/240 BPM and a tempo change, with clicks | clamp; check log/division |
 | `moves` | at defaults the value spans less than 0.1 in 4 s | make the defaults move |
-| `params` | a param changes the output in none of the contexts (default, or one stepped choice at a time): RATE is alive while SYNC is FREE, so that is fine | wire it in |
+| `params` | a param changes the output in none of the contexts (default, or one stepped choice at a time): a param that only matters in one mode of another is alive in that context, so that is fine | wire it in |
 | `chunks` | the end-of-cell value changes by > 1e-3 when a cell is cut as 64×1, 37+27, 7+57, 32+32, 63+1 (a few cells may differ: a cycle boundary exactly on a cell end) | advance by `ctx.frames`; use `ctx.transport.beat` |
 | `determinism` | two fresh instances with the same seed differ | seed an RNG from `InitCtx.seed`; no statics |
 | `realtime` | any allocation or free in the engine with the module aimed at the saw, params moved and clicks mid-run | fixed arrays, allocate in `create` |
