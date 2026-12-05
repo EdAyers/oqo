@@ -125,6 +125,7 @@ impl Track {
                 fx: self.fx.map(|s| s.map(|e| e.desc.id)),
                 mods: self.mods.map(|s| s.map(|e| e.desc.id)),
             }),
+            turn: Default::default(),
         }
     }
 }

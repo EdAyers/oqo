@@ -119,6 +119,44 @@ pub struct Views {
     /// session's module in that slot is another one (a live swap), looking it up in the
     /// registry. `None` = adopt whatever the session has on first use.
     pub ids: Option<ViewIds>,
+    /// The shown page and when it last changed (the page-turn flash).
+    pub turn: PageTurn,
+}
+
+/// How long the newly selected tab flashes after a page change.
+pub const FLASH_SECS: f64 = 0.15;
+
+/// Page-change detector driven by the frame clock (so headless frames show the flash too).
+#[derive(Clone, Copy, Debug)]
+pub struct PageTurn {
+    page: Option<usize>,
+    at: f64,
+}
+
+impl Default for PageTurn {
+    fn default() -> Self {
+        PageTurn {
+            page: None,
+            at: f64::NEG_INFINITY,
+        }
+    }
+}
+
+impl PageTurn {
+    /// Notes the page shown at `time`; returns the flash strength, 1 at the change fading to 0
+    /// over [`FLASH_SECS`]. The first page ever seen does not flash.
+    pub fn update(&mut self, shown: usize, time: f64) -> f32 {
+        if self.page.is_some_and(|p| p != shown) {
+            self.at = time;
+        }
+        self.page = Some(shown);
+        let age = time - self.at;
+        if (0.0..FLASH_SECS).contains(&age) {
+            (1.0 - age / FLASH_SECS) as f32
+        } else {
+            0.0
+        }
+    }
 }
 
 /// Descriptor ids of the modules the views were built for.
@@ -181,6 +219,7 @@ pub fn build_views(
     hud: &Hud,
 ) -> Scene {
     views.sync(s);
+    let flash = views.turn.update(s.shown(), time);
     build_inner(
         s,
         snap,
@@ -191,6 +230,7 @@ pub fn build_views(
         time,
         dt,
         hud,
+        flash,
     )
 }
 
@@ -213,6 +253,7 @@ pub fn build(
         time,
         dt,
         hud,
+        0.0,
     )
 }
 
@@ -243,6 +284,7 @@ fn build_inner(
     time: f64,
     dt: f32,
     hud: &Hud,
+    flash: f32,
 ) -> Scene {
     let mut cells = vec![Cell::default(); COLS * ROWS];
     let mode = if s.captured { MODE_PLAY } else { MODE_RELEASED };
@@ -280,7 +322,21 @@ fn build_inner(
     put(&mut cells, 2, 2, &"=".repeat(COLS - 4), 0.3);
     // the page tabs: every slot with its number key (see `tab_row`)
     for (x, label, level) in tab_row(s) {
-        put(&mut cells, x, 3, &label, level);
+        let selected = label.starts_with('[');
+        if selected && flash > 0.0 {
+            // page turn: the new tab burns brighter than the resting 1.0, and the rule above
+            // it lights up, for a moment
+            put(&mut cells, x, 3, &label, 1.0 + flash);
+            put(
+                &mut cells,
+                x,
+                2,
+                &"=".repeat(label.chars().count()),
+                0.3 + 0.7 * flash,
+            );
+        } else {
+            put(&mut cells, x, 3, &label, level);
+        }
     }
 
     // stage: the module's own drawing
