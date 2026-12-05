@@ -2,7 +2,7 @@
 //! Everything a `process` call sees is plain slices and `Copy` data.
 
 use crate::note::{EventSink, NoteEvent, NoteId, Scale};
-use crate::param::{MAX_NAME, ParamDesc, ParamKind};
+use crate::param::{MAX_LABEL, MAX_NAME, ParamDesc, ParamKind};
 
 pub const MAX_BLOCK: usize = 64;
 pub const PAGE_PARAMS: usize = 4;
@@ -153,6 +153,15 @@ impl ModuleDesc {
                 ParamKind::Bipolar { range, .. } => range > 0.0 && p.default.abs() <= range,
                 ParamKind::Cyclic { period } => period > 0.0 && (0.0..period).contains(&p.default),
                 ParamKind::Stepped { labels } => {
+                    if let Some(l) = labels
+                        .iter()
+                        .find(|l| l.is_empty() || l.chars().count() > MAX_LABEL)
+                    {
+                        return err(format!(
+                            "{}: choice label {l:?} is not 1..={MAX_LABEL} chars (the strip shows it; aim for <= {MAX_NAME})",
+                            p.id
+                        ));
+                    }
                     labels.len() >= 2
                         && (p.default as usize) < labels.len()
                         && p.default.fract() == 0.0
@@ -302,6 +311,10 @@ impl Ramp {
         }
     }
 
+    /// The value at the **end** of frame `i` of this call (`n` frames): `at(n - 1, n) == to`,
+    /// and the line is `from + (to - from) * (i + 1) / n`. This is by design (consecutive
+    /// calls join without repeating a value: the last frame of one call is the first sample
+    /// of the next call's `from`). Read it at the frame you are rendering, never ahead of it.
     pub fn at(self, i: usize, n: usize) -> f32 {
         if self.len == 0 {
             self.from + (self.to - self.from) * (i as f32 + 1.0) / n.max(1) as f32

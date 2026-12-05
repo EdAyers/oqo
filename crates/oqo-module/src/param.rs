@@ -8,6 +8,11 @@
 /// Longest param name the screen column can show (a strip column is ~7 cells).
 pub const MAX_NAME: usize = 7;
 
+/// Longest stepped-choice label: it is the strip's value text, which has 22 cells (a strip
+/// is 23 on the 92-cell stage) and must stay readable beside the other three strips and
+/// never run into the next one. Names are <= 7, and labels near that read best.
+pub const MAX_LABEL: usize = 10;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Curve {

@@ -59,7 +59,9 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
 ```
 
 - **Stepped params:** the plain value is the choice index (0-based), and it
-  jumps (no smoothing). DSP: `RATIOS[ctx.params.index(p::RATIO)]`. View:
+  jumps (no smoothing, and `ctx.params.index(p)` is already the new choice for the whole
+  call that follows the change: use it only for slow decisions, such as which engine to
+  run). DSP: `RATIOS[ctx.params.index(p::RATIO)]`. View:
   `ctx.params[p::RATIO]` is that index as an `f32`, so
   `RATIOS[(ctx.params[p::RATIO] as usize).min(RATIOS.len() - 1)]` (see
   `crates/oqo-mod-fm`). The strip shows the label; for a number in the DSP or
@@ -67,7 +69,14 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
 - `id` is forever (presets key on it); `name` ≤ 7 chars (a strip label); `about` is one
   line (≤ 60 chars, no newline) in plain words that the module picker shows on your card:
   what it sounds like or does, not how it works. A registered module with an empty or
-  `TODO` about fails `cargo test -p oqo-modules`.
+  `TODO` about fails `cargo test -p oqo-modules`. A good `about` names the sound or what
+  it does to the sound, in a musician's words: `"24 voices of a modular: pluck to drum"`,
+  `"warm plate: a bright, dense wash"`, `"ping-pong echo locked to tempo"`. A bad one
+  names the algorithm (`"Dattorro topology with allpass diffusers"`), repeats the name
+  (`"A reverb"`) or promises (`"amazing"`).
+- **Stepped labels** are the strip's value text: 1 to 10 chars (`validate` refuses an empty
+  or longer one and names it; the strip has 22 cells beside three other strips). Aim for
+  ≤ 7 like names (`DX BNK1`, `STRMACH`) and labels that read at a glance in capitals.
 - **Defaults are plain units** (Hz, cents, index), not 0..1.
 - Curves: `Linear`; `Exp` (equal travel = equal ratio: cutoff, rate; needs
   `min > 0`); `Pow(k)` (resolution at the low end: drive, depth).
@@ -141,7 +150,12 @@ fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> 
   | `velocity` | `f32` | 0..1 |
 
   `Ramp { from, to }` is a value over the call; **`ramp.at(i, n)` is its value
-  at frame `i`**: use it for anything audible instead of your own lerp. For
+  at the *end* of frame `i`** (`from + (to - from) * (i + 1) / n`, so `at(n - 1, n) == to`;
+  the next call's `from` is that value, so calls join without a repeated sample). Use it for
+  anything audible instead of your own lerp. **Read it at the frame you are rendering and
+  never look ahead inside a call** (`pitch.at(min(i + 12, n - 1), n)` to get "the middle
+  of my 24-frame block" is exactly the `chunks`/`modes` failure, reported as a difference
+  when the host cuts the call elsewhere: the value you read depends on `n`). For
   params and `env` it is identical however the host cuts the blocks
   (bit-exact; `pitch` is constant unless a bend moves it), so a filter sweep or FM index driven by `ctx.env.at(i, n)` is
   fine; the host multiplies your output by the same envelope afterwards.
@@ -162,7 +176,10 @@ fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> 
   clicks. It is not called for a legato continuation.
 - `reset()`: forget everything (called when the voice is freed).
 - Per-voice state only. Voices share nothing (the host gives each its own
-  struct; telemetry is the one shared thing: write only your slice).
+  struct; telemetry is the one shared thing: write only your slice). Telemetry keeps only the *latest* value of a word, shared by
+  all voices, so it cannot carry a signal picture (a scope) of a polyphonic instrument:
+  let the view keep its own history ring (filled from `ctx.time` and the words that say
+  what to draw) and draw from that.
 - **Real-time rules in `process`/`start`/`reset`:** no allocation or freeing
   (`Vec::new/push`, `Box::new`, `format!`, `.clone()` of a Vec, dropping a Vec),
   no locks, no I/O, no logging, no panics (indexing out of range, unwrap).
@@ -202,13 +219,13 @@ happened with numbers, then what to do.
 | check | fails when | typical fix |
 |---|---|---|
 | `descriptor` | `validate()` fails; default doesn't map back; wrong voice count | read the message |
-| `output` | NaN/inf/denormals at default, all-min or all-max params; silent (< 0.02 peak); clipping (> 0.95 peak) or rms > 0.5 | clamp inputs (cutoff < Nyquist), lower gain |
+| `output` | NaN/inf/denormals at default, all-min or all-max params, **and at every choice of every stepped param** (one at a time, the rest at default: each must be finite, audible, clear of the clip); silent (< 0.02 peak); clipping (> 0.95 peak) or rms > 0.5 | clamp inputs (cutoff < Nyquist), lower gain |
 | `params` | sweeping a param across its range (two notes) changes none of: level ≥ 1 dB, brightness ≥ 8%, attack brightness, envelope shape ≥ 1.5 dB, beating, pitch ≥ 0.6%, pitch wander ≥ 12 c, stereo width | wire the param into `process`, widen its range |
-| `realtime` | any allocation or free during process/start/reset | preallocate in `create` |
+| `realtime` | any allocation or free during process/start/reset, at defaults, all-min/max and on every stepped choice (the message says which) | preallocate in `create` |
 | `chunks` | output differs > 0.01% of peak (-80 dB; the saw and fm differ by exactly 0) when the host cuts `process` calls at other places (every 61 frames, every frame near notes, fibonacci). The message names the note event nearest the first difference | advance state by `ctx.frames`, not per call; use `.at(i, n)`, not `.to`, for audible values; no per-call LFO steps |
 | `release` | voices still active 2.5 s after note-off, or sound after they are freed | return `Done` (Own policy), clear state in `reset` |
 | `modes` | in any of 7 voice-mode scenarios (poly, poly+glide, mono, legato, mono+glide, legato+glide, 2 voices with steals): NaN, a voice still active 2.6 s after the last note-off, a **click** (a sample-to-sample jump > 2x the settled sound's, in the first ms after the host moves a sounding voice) or output that changes > 0.01% of peak when sub-blocks are split | derive pitch from `ctx.pitch.at(i, n)` per frame; keep phases continuous; return `Done` |
-| `cpu` | > 3% of a core per voice at 48 kHz | cheaper inner loop |
+| `cpu` | > 3% of a core per voice at 48 kHz, at defaults or on any stepped choice (the report names the dearest) | cheaper inner loop |
 | `view` | panics at any canvas size, draws nothing, (warn) looks the same idle/one note/chord | see the message |
 
 It also writes, to `scratch/modules/<id>/`, the real app screen as 1280×720
@@ -559,6 +576,20 @@ For replay and tests: `Track::with_fx([colour, space, glue])` and
 `oqo replay x.jsonl --colour drive --space delay --glue glue`; `crates/oqo/tests/effects.rs`
 measures the delay's echo spacing from the audio at several tempos, aims an LFO at its
 FEEDBK, and swaps modules by key during a replay.
+
+### Tests that call the engine yourself
+
+Build the engine with `oqo_harness::rig::new_engine` (or `oqo::replay::run_track`): both set
+flush-to-zero on the rendering thread, as the audio thread has it (`oqo_engine::enable_ftz`).
+A test that does `Engine::new` directly must call `oqo_engine::enable_ftz()` first, or its
+denormal counts are false alarms (Plaits' SWARM at all-zero params; the harness's
+PARTCL run). The harness' own denormal check only bites where FTZ is not available.
+
+The stepped-choice sweep plays each choice for ~2.6 s, at most 48 runs per module in total
+(`rig::MAX_CHOICE_RUNS`: Plaits' 24 models fit; above that each stepped param gets an
+equal share of evenly spaced choices, always including the first and last), so `just
+check` stays bounded (about 1 s for Plaits). If your module has more, say which choices
+you checked yourself in the track file.
 
 ## Gotchas
 

@@ -246,6 +246,30 @@ fn validator_rejects_the_obvious_mistakes() {
     }
 }
 
+#[test]
+fn stepped_labels_must_fit_a_strip() {
+    const FOUR: &[PageDesc] = &[page("ARP", &[0, 1, 2, 3])];
+    const LONG: &[ParamDesc] = &[
+        ParamDesc::stepped("rate", "RATE", &["1/4", "SPLENDIDLY LONG"], 0),
+        ParamDesc::stepped("pattern", "PATTERN", &["UP", "DOWN"], 0),
+        ParamDesc::continuous("gate", "GATE", 0.05, 1.0, Linear, U::Percent, 0.6),
+        ParamDesc::stepped("octs", "OCTS", &["1", "2", "3", "4"], 0),
+    ];
+    const EMPTY: &[ParamDesc] = &[
+        ParamDesc::stepped("rate", "RATE", &["1/4", ""], 0),
+        ParamDesc::stepped("pattern", "PATTERN", &["UP", "DOWN"], 0),
+        ParamDesc::continuous("gate", "GATE", 0.05, 1.0, Linear, U::Percent, 0.6),
+        ParamDesc::stepped("octs", "OCTS", &["1", "2", "3", "4"], 0),
+    ];
+    for params in [LONG, EMPTY] {
+        let mut bad = ARP;
+        bad.params = params;
+        bad.pages = FOUR;
+        let e = bad.validate().unwrap_err();
+        assert!(e.contains("rate") && e.contains("choice label"), "{e}");
+    }
+}
+
 // ------------------------------------------------------------ chord → arp chain
 
 const BLOCK: usize = 64;
