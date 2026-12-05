@@ -30,7 +30,9 @@ their track file and the lead copies them here on merge.
 - [ ] Reverb (space slot).
 - [x] Detent strip labels + ticks + haptic click (`--haptics`) for LFO RATE / delay TIME.
 - [ ] Ed: try the UX pass (numbered pages, hold 7–9 + strip, palm, detents), see Try it in `plans/ux.md`; LFO snaps in `plans/lfo-tweaks.md`.
-- [ ] M7: module picker (`picker` track).
+- [x] M7: module picker (number key again → cards, audition, lift keeps, Esc restores); `=`/`-` removed; `ModuleDesc::about`.
+- [ ] Ed: try M7, see Try it in `plans/picker.md`.
+- [ ] Tab bar clips `S+0 GLUE` when a blank page title is long.
 
 ## Phase 1 polish (from Ed playing the gesture lab)
 

@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0–M6 done, plus the UX pass (numbered pages, palm rejection, detent labels) and LFO tweaks; awaiting Ed's try. Next: M7 picker (`picker` track).
+> **Status:** Phase 2 built (M0–M7: engine, contract, authoring, voices, sequencers, modulation, effects, picker; plus UX pass). M6/UX/M7 await Ed's try. Phase 3 (looper) needs design calls with Ed first (number keys now pick pages, the roadmap had them as variation slots).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -158,7 +158,7 @@ change. To revisit after playing with it.
   recordable and randomisable (target-hopping mid-loop is a feature). This
   supersedes "depth not recordable" and the old MOD-page-of-depths. Why: the
   OP-1 spends 3 of 4 LFO params on DEPTH / MODULE / PARAM and it's clunky.
-- **Two ways in, both write TARGET:** shortcut = hold 1/2/3 + touch any strip
+- **Two ways in, both write TARGET:** shortcut = hold the modulator's page key (7/8/9 since the UX pass) + touch any strip
   (lands on that modulator's ROUTING page to set depth); picker = touching
   TARGET opens a 2D map of the track (columns = modules in signal order,
   rows = params), trackpad absolute over the map, lift to select, live
@@ -171,7 +171,7 @@ change. To revisit after playing with it.
 
 - Tracks are loops; loop length is snapped to bars, set by the first recording.
   loops can have multi-bar or a fractional-power-of-two length
-- Number keys pick a variation slot per track (a tiny clip launcher).
+- Number keys pick a variation slot per track (a tiny clip launcher). **Open:** number keys now select pages (UX pass); needs a new home.
 - The **song is a stereo recording of a performance**. You arrange by playing.
 - An **always-on ghost recorder** captures everything, so improvised ideas are
   never lost. This replaces undo.
@@ -348,7 +348,7 @@ Result ✅: key → samples to CoreAudio ~2.4ms median through the window path;
 rollover tested (max 6 keys); absolute strips chosen, N = 4. Ed: "all pretty
 fun!". Details in `plans/gesture-lab.md` and `plans/spike-*.md`.
 
-### Phase 2 — Engine + module contract
+### Phase 2 — Engine + module contract ✅ (built)
 
 Workflow first (for players and for agents writing modules), sound second.
 Engine ⇄ control is a message protocol (commands in, telemetry out) over
@@ -372,7 +372,7 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
 - **M5 — Modulation.** ✅ (Ed: good; 2D map picker kept) Modulator kind, 2–3 slots per track, prototype the
   target-assignment UX.
 - **M6 — Effect slots** (colour, space, master glue) with click-free swaps. ✅ (built; Ed to try)
-- **M7 — Module picker.** Choosing modules with keys only.
+- **M7 — Module picker.** Choosing modules with keys only. ✅ (built; Ed to try): press a page's number again → cards of compatible modules, rest to audition, lift keeps, Esc restores.
 - Later: Plaits port and other real DSP, once the workflow is right.
 
 ### Phase 3 — Looper + motion recording
