@@ -278,64 +278,9 @@ fn build_inner(
         if s.captured { 0.6 } else { 1.0 },
     );
     put(&mut cells, 2, 2, &"=".repeat(COLS - 4), 0.3);
-    // the page tabs: every slot with its number key. The number belongs to the slot, so it
-    // never moves; an empty slot is dim. Shift+0 is the master's glue.
-    let mut x = 2;
-    for (n, shift) in [
-        (1, false),
-        (2, false),
-        (3, false),
-        (4, false),
-        (5, false),
-        (6, false),
-        (7, false),
-        (8, false),
-        (9, false),
-        (0, false),
-        (0, true),
-    ] {
-        let set = s.number_pages(n, shift);
-        // (a modulator's ROUTING is a host page, but it is that modulator's shift layer)
-        let on = set.contains(&s.page)
-            || ((7..=9).contains(&n) && is_routing(&s.pages[s.page]) == Some((n - 7) as usize));
-        let key = if shift {
-            format!("S+{n}")
-        } else {
-            n.to_string()
-        };
-        let dormant = (7..=9)
-            .contains(&n)
-            .then(|| s.mods[(n - 7) as usize])
-            .flatten();
-        let (title, level) = match (set.first(), dormant) {
-            // a filled modulator that was never aimed has no pages yet: its name, dim
-            (None, Some(d)) => (d.name.to_string(), 0.3),
-            (None, None) => (String::new(), 0.12),
-            (Some(&first), _) => {
-                let p = if on { s.page() } else { &s.pages[first] };
-                let title = match set.iter().position(|&i| i == s.page) {
-                    Some(k) if set.len() > 1 => format!("{} {}/{}", p.title, k + 1, set.len()),
-                    _ => p.title.to_string(),
-                };
-                let level = if on {
-                    1.0
-                } else if is_blank(p) {
-                    0.2
-                } else {
-                    0.4
-                };
-                (title, level)
-            }
-        };
-        let label = if title.is_empty() {
-            format!("{key} -")
-        } else if on {
-            format!("[{key} {title}]")
-        } else {
-            format!("{key} {title}")
-        };
+    // the page tabs: every slot with its number key (see `tab_row`)
+    for (x, label, level) in tab_row(s) {
         put(&mut cells, x, 3, &label, level);
-        x += label.chars().count() + 2;
     }
 
     // stage: the module's own drawing
@@ -540,6 +485,123 @@ fn build_inner(
         mode,
         pulse: 0.0,
     }
+}
+
+/// One page tab before layout.
+struct Tab {
+    key: String,
+    title: String,
+    on: bool,
+    level: f32,
+}
+
+impl Tab {
+    fn label(&self) -> String {
+        let t = &self.title;
+        if t.is_empty() {
+            format!("{} -", self.key)
+        } else if self.on {
+            format!("[{} {}]", self.key, t)
+        } else {
+            format!("{} {}", self.key, t)
+        }
+    }
+}
+
+/// Columns the tab row may use (x 2 up to the window's right margin).
+const TAB_W: usize = COLS - 4;
+
+/// Shortens titles until the row fits `width`: the longest title loses a character first (a
+/// non-selected one before the selected one, which is the one being read), never below 3.
+fn fit_tabs(tabs: &mut [Tab], width: usize) {
+    let total = |t: &[Tab]| {
+        t.iter().map(|t| t.label().chars().count()).sum::<usize>() + 2 * t.len().saturating_sub(1)
+    };
+    while total(tabs) > width {
+        let pick = tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.title.chars().count() > 3)
+            .max_by_key(|(_, t)| (t.title.chars().count() - usize::from(t.on), !t.on))
+            .map(|(i, _)| i);
+        let Some(i) = pick else { break };
+        let t = &mut tabs[i].title;
+        t.pop();
+        // an ellipsis-free cut: a trailing space would read as a gap
+        while t.ends_with(' ') {
+            t.pop();
+        }
+    }
+}
+
+/// The page tabs as (x, label, brightness): every slot with its number key. The number belongs
+/// to the slot, so it never moves; an empty slot is dim. Shift+0 is the master's glue. Fits the
+/// window whatever the titles are (`fit_tabs`).
+fn tab_row(s: &Session) -> Vec<(usize, String, f32)> {
+    let mut tabs = Vec::new();
+    for (n, shift) in [
+        (1, false),
+        (2, false),
+        (3, false),
+        (4, false),
+        (5, false),
+        (6, false),
+        (7, false),
+        (8, false),
+        (9, false),
+        (0, false),
+        (0, true),
+    ] {
+        let set = s.number_pages(n, shift);
+        // (a modulator's ROUTING is a host page, but it is that modulator's shift layer)
+        let on = set.contains(&s.page)
+            || ((7..=9).contains(&n) && is_routing(&s.pages[s.page]) == Some((n - 7) as usize));
+        let key = if shift {
+            format!("S+{n}")
+        } else {
+            n.to_string()
+        };
+        let dormant = (7..=9)
+            .contains(&n)
+            .then(|| s.mods[(n - 7) as usize])
+            .flatten();
+        let (title, level) = match (set.first(), dormant) {
+            // a filled modulator that was never aimed has no pages yet: its name, dim
+            (None, Some(d)) => (d.name.to_string(), 0.3),
+            (None, None) => (String::new(), 0.12),
+            (Some(&first), _) => {
+                let p = if on { s.page() } else { &s.pages[first] };
+                let title = match set.iter().position(|&i| i == s.page) {
+                    Some(k) if set.len() > 1 => format!("{} {}/{}", p.title, k + 1, set.len()),
+                    _ => p.title.to_string(),
+                };
+                let level = if on {
+                    1.0
+                } else if is_blank(p) {
+                    0.2
+                } else {
+                    0.4
+                };
+                (title, level)
+            }
+        };
+        tabs.push(Tab {
+            key,
+            title,
+            on,
+            level,
+        });
+    }
+    fit_tabs(&mut tabs, TAB_W);
+    let mut x = 2;
+    tabs.iter()
+        .map(|t| {
+            let label = t.label();
+            let at = x;
+            x += label.chars().count() + 2;
+            (at, label, t.level)
+        })
+        .collect()
 }
 
 fn fx_k(slot: Slot) -> usize {
@@ -1009,6 +1071,77 @@ fn keyboard(cells: &mut [Cell], s: &Session) {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    fn tab(key: &str, title: &str, on: bool) -> Tab {
+        Tab {
+            key: key.into(),
+            title: title.into(),
+            on,
+            level: 1.0,
+        }
+    }
+
+    fn width(t: &[Tab]) -> usize {
+        t.iter().map(|t| t.label().chars().count()).sum::<usize>() + 2 * (t.len() - 1)
+    }
+
+    #[test]
+    fn fit_tabs_shortens_long_titles_and_keeps_short_rows() {
+        let mut short = vec![tab("1", "SAW", true), tab("2", "ENV", false)];
+        fit_tabs(&mut short, TAB_W);
+        assert_eq!(short[0].title, "SAW");
+        let mut long: Vec<Tab> = (1..=11)
+            .map(|i| tab(&i.to_string(), "A VERY LONG BLANK PAGE TITLE 1/3", i == 4))
+            .collect();
+        fit_tabs(&mut long, TAB_W);
+        assert!(width(&long) <= TAB_W, "{}", width(&long));
+        // the selected tab is never cut harder than the others
+        assert!(long[3].title.chars().count() >= long[0].title.chars().count());
+    }
+
+    /// Every page of every kind of track, with all slots filled and empty: the tab row ends
+    /// inside the window and never overlaps itself.
+    #[test]
+    fn the_tab_row_fits_in_every_state() {
+        let full = || {
+            let lfo = &oqo_mod_lfo::ENTRY;
+            crate::Track::with_seqs(
+                &oqo_mod_saw::ENTRY,
+                Some(&oqo_mod_chord::ENTRY),
+                Some(&oqo_mod_arp::ENTRY),
+            )
+            .with_mods([Some(lfo), Some(lfo), Some(lfo)])
+            .with_fx([
+                Some(&oqo_mod_drive::ENTRY),
+                Some(&oqo_mod_delay::ENTRY),
+                Some(&oqo_mod_glue::ENTRY),
+            ])
+        };
+        let mut tracks = vec![full(), crate::Track::new(&oqo_mod_saw::ENTRY)];
+        for e in oqo_modules::REGISTRY {
+            if matches!(e.desc.kind, oqo_module::Kind::Voiced { .. }) {
+                tracks.push(crate::Track::new(e));
+            }
+        }
+        let mut n = 0;
+        for t in tracks {
+            let mut s = t.session();
+            for page in 0..s.pages.len() {
+                s.page = page;
+                let row = tab_row(&s);
+                let mut end = 2;
+                for (x, label, _) in &row {
+                    assert!(*x >= end, "overlap at page {page}");
+                    end = x + label.chars().count();
+                }
+                assert!(end <= COLS - 2, "page {page}: row ends at {end} of {COLS}");
+                n += 1;
+            }
+        }
+        assert!(n > 30, "{n}");
+    }
+
     #[test]
     fn the_footer_fits_the_window() {
         assert!(super::FOOTER.chars().count() <= oqo_gfx::scene::COLS - 4);
