@@ -1452,6 +1452,7 @@ mod tests {
         ),
     ];
     static DESC: ModuleDesc = ModuleDesc {
+        about: "",
         id: "t",
         name: "T",
         kind: Kind::Voiced {
@@ -1582,6 +1583,7 @@ mod tests {
     }
 
     static OWN: ModuleDesc = ModuleDesc {
+        about: "",
         id: "own",
         name: "OWN",
         kind: Kind::Voiced {

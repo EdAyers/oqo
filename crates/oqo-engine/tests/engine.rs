@@ -24,6 +24,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
     params: &[0],
 }];
 static DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "test",
     name: "TEST",
     kind: Kind::Voiced {

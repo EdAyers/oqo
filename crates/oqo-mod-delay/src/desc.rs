@@ -116,6 +116,7 @@ static PRESETS: [PresetDesc; 2] = [
 static TELEMETRY: [&str; 4] = ["in", "wet", "seconds", "ringing"];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Ping-pong echoes that lock to the tempo",
     id: "delay",
     name: "DELAY",
     kind: Kind::Effect {

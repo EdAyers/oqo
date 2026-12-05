@@ -12,6 +12,7 @@ const SR: f32 = 48_000.0;
 
 static NO_PAGES: [PageDesc; 0] = [];
 static INST: ModuleDesc = ModuleDesc {
+    about: "",
     id: "test",
     name: "TEST",
     kind: Kind::Voiced {
@@ -58,6 +59,7 @@ fn inst() -> ModuleEntry {
 }
 
 static SHIFT: ModuleDesc = ModuleDesc {
+    about: "",
     id: "shift",
     name: "SHIFT",
     kind: Kind::Sequencer,
@@ -103,6 +105,7 @@ fn shift() -> ModuleEntry {
 }
 
 static METRO: ModuleDesc = ModuleDesc {
+    about: "",
     id: "metro",
     name: "METRO",
     kind: Kind::Sequencer,

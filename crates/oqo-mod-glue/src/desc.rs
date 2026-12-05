@@ -49,6 +49,7 @@ static PRESETS: [PresetDesc; 2] = [
 static TELEMETRY: [&str; 3] = ["reduction", "level", "out"];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Bus compressor: holds the whole mix together",
     id: "glue",
     name: "GLUE",
     kind: Kind::Effect {

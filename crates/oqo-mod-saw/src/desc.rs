@@ -49,6 +49,7 @@ static TELEMETRY: [&str; 16] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Two detuned saws through a filter you can sweep",
     id: "saw",
     name: "SAW",
     kind: Kind::Voiced {

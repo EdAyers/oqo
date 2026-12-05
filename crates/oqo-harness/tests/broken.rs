@@ -39,6 +39,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
 
 const fn desc(id: &'static str, env: EnvPolicy, params: &'static [ParamDesc]) -> ModuleDesc {
     ModuleDesc {
+        about: "",
         id,
         name: "TEST",
         kind: Kind::Voiced {

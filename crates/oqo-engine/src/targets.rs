@@ -180,6 +180,7 @@ mod tests {
     }];
     const fn desc(name: &'static str, kind: Kind) -> ModuleDesc {
         ModuleDesc {
+            about: "",
             id: name,
             name,
             kind,

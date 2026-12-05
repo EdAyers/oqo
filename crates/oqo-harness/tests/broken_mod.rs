@@ -30,6 +30,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
     params: &[0, 1],
 }];
 static DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "broken-mod",
     name: "TEST",
     kind: Kind::Modulator {

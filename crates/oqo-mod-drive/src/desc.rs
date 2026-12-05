@@ -30,6 +30,7 @@ static PRESETS: [PresetDesc; 2] = [
 static TELEMETRY: [&str; 2] = ["in", "out"];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Saturation and fold: warm to broken",
     id: "drive",
     name: "DRIVE",
     kind: Kind::Effect {

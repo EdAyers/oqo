@@ -74,6 +74,7 @@ static TELEMETRY: [&str; 13] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "A slow wave that moves any knob by itself",
     id: "lfo",
     name: "LFO",
     kind: Kind::Modulator {

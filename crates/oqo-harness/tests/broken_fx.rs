@@ -44,6 +44,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
     params: &[0, 1, 2],
 }];
 static DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "broken-fx",
     name: "TEST",
     kind: Kind::Effect {

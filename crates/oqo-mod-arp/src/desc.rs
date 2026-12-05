@@ -23,6 +23,7 @@ static TELEMETRY: [&str; 24] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Held notes become a pattern on the beat grid",
     id: "arp",
     name: "ARP",
     kind: Kind::Sequencer,

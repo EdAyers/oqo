@@ -38,4 +38,19 @@ mod tests {
         }
         assert!(super::find("no-such-module").is_none());
     }
+
+    /// The picker shows `about` on every module's card: a registered module must say what it is.
+    #[test]
+    fn every_module_has_a_one_line_about() {
+        for e in super::REGISTRY {
+            let a = e.desc.about;
+            assert!(!a.is_empty(), "{}: about is empty", e.desc.id);
+            assert!(
+                !a.starts_with("TODO"),
+                "{}: fill in `about` in desc.rs (one line for the picker)",
+                e.desc.id
+            );
+            e.desc.validate().unwrap();
+        }
+    }
 }

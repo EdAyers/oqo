@@ -36,6 +36,7 @@ static INST_PAGES: [PageDesc; 1] = [PageDesc {
 }];
 const fn inst_desc(id: &'static str, params: &'static [ParamDesc], voices: u8) -> ModuleDesc {
     ModuleDesc {
+        about: "",
         id,
         name: id,
         kind: Kind::Voiced {
@@ -106,6 +107,7 @@ static FX_PAGES: [PageDesc; 1] = [PageDesc {
 }];
 const fn fx_desc(id: &'static str, slot: EffectSlot, params: &'static [ParamDesc]) -> ModuleDesc {
     ModuleDesc {
+        about: "",
         id,
         name: id,
         kind: Kind::Effect { slot },
@@ -198,6 +200,7 @@ fn count_entry() -> ModuleEntry {
 // ------------------------------------------------------------------ a sequencer with notes of its own
 
 static SEQ: ModuleDesc = ModuleDesc {
+    about: "",
     id: "seq",
     name: "SEQ",
     kind: Kind::Sequencer,
@@ -264,6 +267,7 @@ fn seq_entry() -> ModuleEntry {
 // ------------------------------------------------------------------ a modulator
 
 static MOD: ModuleDesc = ModuleDesc {
+    about: "",
     id: "const",
     name: "CONST",
     kind: Kind::Modulator {

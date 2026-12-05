@@ -20,6 +20,7 @@ const HOST_ENV: VoiceSpec = VoiceSpec {
 
 // 1. gesture-lab synth ------------------------------------------------------
 static SAW: ModuleDesc = ModuleDesc {
+    about: "",
     id: "saw",
     name: "SAW",
     kind: Kind::Voiced {
@@ -43,6 +44,7 @@ static SAW: ModuleDesc = ModuleDesc {
 
 // 2. Plaits (one engine set; ports MIT code) ---------------------------------
 static PLAITS: ModuleDesc = ModuleDesc {
+    about: "",
     id: "plaits",
     name: "PLAITS",
     kind: Kind::Voiced {
@@ -75,6 +77,7 @@ static PLAITS: ModuleDesc = ModuleDesc {
 
 // 3. Drum kit (raw note interface, 4x4 pads) ---------------------------------
 static KIT: ModuleDesc = ModuleDesc {
+    about: "",
     id: "kit",
     name: "KIT",
     kind: Kind::Raw {
@@ -95,6 +98,7 @@ static KIT: ModuleDesc = ModuleDesc {
 // 4. Arpeggiator --------------------------------------------------------------
 const RATES: &[&str] = &["1/4", "1/8", "1/8T", "1/16", "1/16T", "1/32"];
 static ARP: ModuleDesc = ModuleDesc {
+    about: "",
     id: "arp",
     name: "ARP",
     kind: Kind::Sequencer,
@@ -117,6 +121,7 @@ static ARP: ModuleDesc = ModuleDesc {
 
 // 5. Chord mode ---------------------------------------------------------------
 static CHORD: ModuleDesc = ModuleDesc {
+    about: "",
     id: "chord",
     name: "CHORD",
     kind: Kind::Sequencer,
@@ -139,6 +144,7 @@ static CHORD: ModuleDesc = ModuleDesc {
 
 // 6. Delay (space slot) ---------------------------------------------------------
 static DELAY: ModuleDesc = ModuleDesc {
+    about: "",
     id: "delay",
     name: "DELAY",
     kind: Kind::Effect {
@@ -165,6 +171,7 @@ static DELAY: ModuleDesc = ModuleDesc {
 
 // 7. LFO modulator ---------------------------------------------------------------
 static LFO: ModuleDesc = ModuleDesc {
+    about: "",
     id: "lfo",
     name: "LFO",
     kind: Kind::Modulator {
@@ -185,6 +192,7 @@ static LFO: ModuleDesc = ModuleDesc {
 
 // 8. Tombola ------------------------------------------------------------------------
 static TOMBOLA: ModuleDesc = ModuleDesc {
+    about: "",
     id: "tombola",
     name: "TOMBOLA",
     kind: Kind::Sequencer,

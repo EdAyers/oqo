@@ -44,6 +44,7 @@ static TELEMETRY: [&str; 16] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "Two-operator FM: glassy bells to metallic bite",
     // The id is what you type in `just module <id>` and `just run --module <id>`.
     id: "fm",
     name: "FM",

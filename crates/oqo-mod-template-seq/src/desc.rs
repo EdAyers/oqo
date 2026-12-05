@@ -30,6 +30,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
 static TELEMETRY: [&str; 2] = ["notes", "held"];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "TODO: one line for the picker, in plain words",
     // The id is what you type in `just module <id>` and `--shape <id>` / `--play <id>`.
     id: "tplseq",
     name: "TPLSEQ",

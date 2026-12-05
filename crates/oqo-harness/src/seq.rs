@@ -41,6 +41,7 @@ const TAP_CAP: usize = 1 << 15;
 
 static NO_PAGES: [PageDesc; 0] = [];
 static NULL_DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "harness-null",
     name: "NULL",
     kind: Kind::Voiced {

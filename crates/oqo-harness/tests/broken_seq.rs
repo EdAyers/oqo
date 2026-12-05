@@ -28,6 +28,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
     params: &[0],
 }];
 static DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "broken-seq",
     name: "TEST",
     kind: Kind::Sequencer,

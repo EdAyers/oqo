@@ -37,6 +37,7 @@ static TELEMETRY: [&str; 16] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "TODO: one line for the picker, in plain words",
     // The id is what you type in `just module <id>` and `just run --module <id>`.
     id: "template",
     name: "TEMPLATE",

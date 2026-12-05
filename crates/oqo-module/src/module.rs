@@ -92,11 +92,17 @@ pub struct PresetDesc {
     pub values: &'static [(&'static str, f32)],
 }
 
+/// Longest `ModuleDesc::about` (a picker card is 22 cells wide, three lines of it).
+pub const MAX_ABOUT: usize = 60;
+
 #[derive(Clone, Copy, Debug)]
 pub struct ModuleDesc {
     /// Stable id for saved projects.
     pub id: &'static str,
     pub name: &'static str,
+    /// One line for the module picker: what it sounds like or does, in plain words
+    /// (at most [`MAX_ABOUT`] chars, no newline). Empty only in tests.
+    pub about: &'static str,
     pub kind: Kind,
     pub params: &'static [ParamDesc],
     pub pages: &'static [PageDesc],
@@ -125,6 +131,9 @@ impl ModuleDesc {
                 "{} pages, but {WHY}: put the four on one page",
                 self.pages.len()
             ));
+        }
+        if self.about.chars().count() > MAX_ABOUT || self.about.contains('\n') {
+            return err(format!("about is one line of at most {MAX_ABOUT} chars"));
         }
         if self.telemetry.len() > TELEMETRY_WORDS {
             return err("telemetry too large".into());

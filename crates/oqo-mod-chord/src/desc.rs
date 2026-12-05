@@ -35,6 +35,7 @@ static TELEMETRY: [&str; 14] = [
 ];
 
 pub static DESC: ModuleDesc = ModuleDesc {
+    about: "One key plays a whole chord, right in any scale",
     id: "chord",
     name: "CHORD",
     kind: Kind::Sequencer,

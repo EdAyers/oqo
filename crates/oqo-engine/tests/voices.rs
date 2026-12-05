@@ -16,6 +16,7 @@ const SR: f32 = 48_000.0;
 
 static PAGES: [PageDesc; 0] = [];
 static DESC: ModuleDesc = ModuleDesc {
+    about: "",
     id: "probe",
     name: "PROBE",
     kind: Kind::Voiced {
