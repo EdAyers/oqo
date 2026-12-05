@@ -32,6 +32,9 @@ pub struct Track {
     /// The three modulator slots; `None` = no module there. A filled slot stays dormant
     /// (not evaluated, no pages) until the shortcut or the picker aims it.
     pub mods: [Option<&'static ModuleEntry>; 3],
+    /// Effects: colour, space (this track's), then the master's glue; `None` = empty =
+    /// bypass, bit-identical to a build without effects.
+    pub fx: [Option<&'static ModuleEntry>; 3],
     /// How the target picker starts (the grave key toggles it live).
     pub picker: session::PickerMode,
 }
@@ -42,6 +45,7 @@ impl Track {
             inst,
             seqs: [None, None],
             mods: [None; 3],
+            fx: [None; 3],
             picker: session::PickerMode::Map,
         }
     }
@@ -55,6 +59,7 @@ impl Track {
             inst,
             seqs: [shape, play],
             mods: [None; 3],
+            fx: [None; 3],
             picker: session::PickerMode::Map,
         }
     }
@@ -65,12 +70,19 @@ impl Track {
         self
     }
 
+    /// The same track with effects in colour, space and glue.
+    pub fn with_fx(mut self, fx: [Option<&'static ModuleEntry>; 3]) -> Self {
+        self.fx = fx;
+        self
+    }
+
     pub fn session(&self) -> session::Session {
         let mut s = session::Session::with_track(
             self.inst.desc,
             self.seqs.map(|s| s.map(|e| e.desc)),
             self.mods.map(|s| s.map(|e| e.desc)),
-        );
+        )
+        .with_fx(self.fx.map(|s| s.map(|e| e.desc)));
         s.picker_mode = self.picker;
         s
     }
@@ -87,6 +99,11 @@ impl Track {
                 e.set_modulator(i, m, TRACK_SEED)?;
             }
         }
+        for (i, f) in self.fx.iter().enumerate() {
+            if let Some(f) = f {
+                e.set_effect(i, f, TRACK_SEED)?;
+            }
+        }
         Ok((e, shared))
     }
 
@@ -94,7 +111,14 @@ impl Track {
         ui::Views {
             inst: (self.inst.view)(),
             seq: self.seqs.map(|s| s.map(|e| (e.view)())),
+            fx: self.fx.map(|s| s.map(|e| (e.view)())),
             mods: self.mods.map(|s| s.map(|e| (e.view)())),
+            ids: Some(ui::ViewIds {
+                inst: self.inst.desc.id,
+                seq: self.seqs.map(|s| s.map(|e| e.desc.id)),
+                fx: self.fx.map(|s| s.map(|e| e.desc.id)),
+                mods: self.mods.map(|s| s.map(|e| e.desc.id)),
+            }),
         }
     }
 }

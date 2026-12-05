@@ -14,6 +14,26 @@ fn val(hp: &[f32], i: usize) -> f32 {
     hp.get(i).copied().unwrap_or(HOST_PARAMS[i].default)
 }
 
+/// An empty effect slot's stage: a sign saying so, and how to fill it.
+pub fn empty_effect(c: &mut dyn Canvas, name: &str) {
+    let (w, h) = c.size();
+    if w < 12 || h < 3 {
+        return;
+    }
+    c.text(0, 0, &format!("{name}: empty (bypass)"), 0.7);
+    c.text(
+        0,
+        2,
+        "press = to load the next module here, - for the previous one",
+        0.45,
+    );
+    // a straight wire through the slot
+    let (pw, ph) = (w as i32 * 2, h as i32 * 4);
+    for x in 0..pw {
+        c.dot(x, ph / 2, 0.25);
+    }
+}
+
 /// The exponential used for decay and release: 60 dB over the segment.
 const K: f32 = 6.9;
 

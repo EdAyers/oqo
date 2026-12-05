@@ -7,7 +7,9 @@
 //! what a module sees at any frame does not depend on how the host split the
 //! cell around command times.
 
-use oqo_module::{ParamBlock, ParamDesc, ParamKind, Ramp, Smoothing, apply_mod, cyclic_delta};
+use oqo_module::{
+    MAX_SWAP_PARAMS, ParamBlock, ParamDesc, ParamKind, Ramp, Smoothing, apply_mod, cyclic_delta,
+};
 
 pub struct ParamSet {
     descs: &'static [ParamDesc],
@@ -20,18 +22,61 @@ pub struct ParamSet {
 }
 
 impl ParamSet {
+    /// Storage has room for [`MAX_SWAP_PARAMS`] params whatever `descs` holds, so a
+    /// set can be re-pointed at another module's params with [`ParamSet::load`]
+    /// without allocating (a live swap does that on the audio thread).
     pub fn new(descs: &'static [ParamDesc]) -> Self {
-        let base: Vec<f32> = descs.iter().map(|d| d.default_norm()).collect();
-        let ramps = descs.iter().map(|d| Ramp::flat(d.default)).collect();
-        let line = descs.iter().map(|d| (d.default, d.default)).collect();
-        Self {
-            descs,
-            smooth: base.clone(),
-            modulation: vec![0.0; descs.len()],
-            base,
-            ramps,
-            line,
+        let cap = descs.len().max(MAX_SWAP_PARAMS);
+        let mut s = Self {
+            descs: &[],
+            base: Vec::with_capacity(cap),
+            smooth: Vec::with_capacity(cap),
+            modulation: Vec::with_capacity(cap),
+            ramps: Vec::with_capacity(cap),
+            line: Vec::with_capacity(cap),
+        };
+        let norms: Vec<f32> = descs.iter().map(|d| d.default_norm()).collect();
+        s.load(descs, &norms);
+        s
+    }
+
+    /// Re-points the set at `descs` with these base values (normalised; missing ones
+    /// take the default), no smoothing: value, smoothed value and the cell line all
+    /// start there. Allocation-free while `descs.len() <= MAX_SWAP_PARAMS`.
+    pub fn load(&mut self, descs: &'static [ParamDesc], norms: &[f32]) {
+        self.descs = descs;
+        self.base.clear();
+        self.smooth.clear();
+        self.modulation.clear();
+        self.ramps.clear();
+        self.line.clear();
+        for (i, d) in descs.iter().enumerate() {
+            let n = norms.get(i).copied().unwrap_or_else(|| d.default_norm());
+            let n = if d.is_cyclic() {
+                n.rem_euclid(1.0)
+            } else {
+                n.clamp(0.0, 1.0)
+            };
+            let plain = d.to_plain(n);
+            self.base.push(n);
+            self.smooth.push(n);
+            self.modulation.push(0.0);
+            self.ramps.push(Ramp::flat(plain));
+            self.line.push((plain, plain));
         }
+    }
+
+    /// Holds every param where it is (the line of the current cell becomes flat):
+    /// for a module that fades out and is no longer advanced.
+    pub fn freeze(&mut self) {
+        for (r, l) in self.ramps.iter_mut().zip(self.line.iter_mut()) {
+            *l = (l.1, l.1);
+            *r = Ramp::flat(l.1);
+        }
+    }
+
+    pub fn descs(&self) -> &'static [ParamDesc] {
+        self.descs
     }
 
     pub fn len(&self) -> usize {

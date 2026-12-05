@@ -91,7 +91,12 @@ pub fn start_audio(
                 }
             }
             engine.process(l, r);
-            if let Some(rep) = engine.poll_reply() {
+            // hand back what left the engine (retired modules, drop counts) while the ring
+            // has room: a reply must never be dropped here (a module's drop is a free)
+            while reply_tx.slots() > 0 {
+                let Some(rep) = engine.poll_reply() else {
+                    break;
+                };
                 let _ = reply_tx.push(rep);
             }
         },
@@ -123,6 +128,38 @@ pub struct Control {
     pub session: Mutex<Session>,
     pub stats: Mutex<InputStats>,
     pub stop: AtomicBool,
+}
+
+/// Drops what the engine sends back (retired modules: this is where they are freed, off
+/// the audio thread) and totals the drop counters. Runs until `stop`; the join handle
+/// returns `(events, commands)` dropped and how many modules were retired.
+pub fn spawn_reaper(
+    mut replies: rtrb::Consumer<Reply>,
+    stop: Arc<AtomicBool>,
+) -> JoinHandle<(u32, u32, usize)> {
+    std::thread::spawn(move || {
+        let (mut ev, mut cmd, mut retired) = (0, 0, 0);
+        loop {
+            let done = stop.load(Ordering::Relaxed);
+            while let Ok(r) = replies.pop() {
+                match r {
+                    Reply::Dropped { events, commands } => {
+                        ev = events;
+                        cmd = commands;
+                    }
+                    Reply::Retired(m) => {
+                        retired += 1;
+                        drop(m);
+                    }
+                    _ => {}
+                }
+            }
+            if done {
+                return (ev, cmd, retired);
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    })
 }
 
 pub type LogFile = LogWriter<BufWriter<std::fs::File>>;
@@ -262,9 +299,11 @@ impl Frontend for LiveFront {
         self.lat.drain(&mut self.probes);
         let session = self.ctl.session.lock().unwrap().clone();
         self.quit = session.quit;
-        let snap = self
-            .audio_shared
-            .snapshot(self.n_params, oqo_engine::host_params::HOST_PARAMS.len());
+        // all 16 instrument words: after a live swap the module's param count changes
+        let snap = self.audio_shared.snapshot(
+            oqo_engine::shared::HOST_OFFSET,
+            oqo_engine::host_params::HOST_PARAMS.len(),
+        );
         let key_ms = self.lat.recent_key_ours_ms(self.sr);
         let hud = Hud {
             lines: vec![

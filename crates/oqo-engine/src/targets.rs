@@ -4,7 +4,8 @@
 //! host param (choice 0 = OFF, choice `k` = entry `k - 1`) means the same everywhere.
 //!
 //! Order is signal order: the shape and play sequencers, the instrument, the host's
-//! envelope (and glide), then the params of the lower-numbered modulators. Modulator
+//! envelope (and glide), the effects (colour, space, glue), then the params of the
+//! lower-numbered modulators. Modulator
 //! `j` may modulate modulator `i` only if `i < j`, and the engine evaluates the
 //! highest slot first: a modulator's value never depends on a later one, so there
 //! are no cycles by construction.
@@ -40,18 +41,70 @@ impl Target {
 pub struct Modules<'a> {
     pub inst: &'a ModuleDesc,
     pub seqs: [Option<&'a ModuleDesc>; 2],
+    /// The effect slots: colour, space, then the master's glue.
+    pub fx: [Option<&'a ModuleDesc>; 3],
     pub mods: [Option<&'a ModuleDesc>; MODS],
 }
 
-fn push_params(out: &mut Vec<Target>, slot: Slot, module: String, params: &'static [ParamDesc]) {
-    for (i, p) in params.iter().enumerate() {
-        if p.modulatable {
-            out.push(Target {
-                slot,
-                param: i as u16,
-                module: module.clone(),
-                name: p.name,
-            });
+impl<'a> Modules<'a> {
+    /// The descriptor behind a slot (`None` = empty slot or not a module slot).
+    pub fn desc_of(&self, slot: Slot) -> Option<&'a ModuleDesc> {
+        match slot {
+            Slot::Instrument => Some(self.inst),
+            Slot::Sequencer(i) => self.seqs.get(i as usize).copied().flatten(),
+            Slot::Colour => self.fx[0],
+            Slot::Space => self.fx[1],
+            Slot::Master => self.fx[2],
+            Slot::Modulator(i) => self.mods.get(i as usize).copied().flatten(),
+            _ => None,
+        }
+    }
+}
+
+/// Calls `f(slot, param index, descriptor)` for every entry of the table for modulator
+/// slot `for_slot`, in order, at most [`MAX_TARGETS`]. Allocation-free (the engine
+/// rebuilds its tables on the audio thread when a module is swapped).
+pub fn visit(m: &Modules, for_slot: usize, f: &mut dyn FnMut(Slot, u16, &'static ParamDesc)) {
+    let mut n = 0;
+    let mut put = |slot: Slot, i: usize, d: &'static ParamDesc| {
+        if d.modulatable && n < MAX_TARGETS {
+            n += 1;
+            f(slot, i as u16, d);
+        }
+    };
+    for (i, s) in m.seqs.iter().enumerate() {
+        if let Some(d) = s {
+            for (k, p) in d.params.iter().enumerate() {
+                put(Slot::Sequencer(i as u8), k, p);
+            }
+        }
+    }
+    for (k, p) in m.inst.params.iter().enumerate() {
+        put(Slot::Instrument, k, p);
+    }
+    if let Kind::Voiced { spec, .. } = m.inst.kind {
+        if spec.env == EnvPolicy::Host {
+            for i in [ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE] {
+                put(Slot::Host, i, &HOST_PARAMS[i]);
+            }
+        }
+        put(Slot::Host, GLIDE, &HOST_PARAMS[GLIDE]);
+    }
+    for (slot, d) in [Slot::Colour, Slot::Space, Slot::Master]
+        .into_iter()
+        .zip(m.fx)
+    {
+        if let Some(d) = d {
+            for (k, p) in d.params.iter().enumerate() {
+                put(slot, k, p);
+            }
+        }
+    }
+    for (i, d) in m.mods.iter().enumerate().take(for_slot) {
+        if let Some(d) = d {
+            for (k, p) in d.params.iter().enumerate() {
+                put(Slot::Modulator(i as u8), k, p);
+            }
         }
     }
 }
@@ -59,48 +112,48 @@ fn push_params(out: &mut Vec<Target>, slot: Slot, module: String, params: &'stat
 /// The table for modulator slot `for_slot` (at most [`MAX_TARGETS`] entries).
 pub fn targets(m: &Modules, for_slot: usize) -> Vec<Target> {
     let mut v = Vec::new();
-    for (i, s) in m.seqs.iter().enumerate() {
-        if let Some(d) = s {
-            push_params(
-                &mut v,
-                Slot::Sequencer(i as u8),
-                d.name.to_string(),
-                d.params,
-            );
-        }
-    }
-    push_params(
-        &mut v,
-        Slot::Instrument,
-        m.inst.name.to_string(),
-        m.inst.params,
-    );
-    if let Kind::Voiced { spec, .. } = m.inst.kind {
-        let host = |i: usize| Target {
-            slot: Slot::Host,
-            param: i as u16,
-            module: "ENV".to_string(),
-            name: HOST_PARAMS[i].name,
+    visit(m, for_slot, &mut |slot, param, d| {
+        let module = match slot {
+            Slot::Host => "ENV".to_string(),
+            Slot::Modulator(i) => format!("~{}", i + 1),
+            s => m.desc_of(s).map_or(String::new(), |d| d.name.to_string()),
         };
-        if spec.env == EnvPolicy::Host {
-            for i in [ENV_ATTACK, ENV_DECAY, ENV_SUSTAIN, ENV_RELEASE] {
-                v.push(host(i));
-            }
-        }
-        v.push(host(GLIDE));
-    }
-    for (i, d) in m.mods.iter().enumerate().take(for_slot) {
-        if let Some(d) = d {
-            push_params(
-                &mut v,
-                Slot::Modulator(i as u8),
-                format!("~{}", i + 1),
-                d.params,
-            );
-        }
-    }
-    v.truncate(MAX_TARGETS);
+        v.push(Target {
+            slot,
+            param,
+            module,
+            name: d.name,
+        });
+    });
     v
+}
+
+/// Where a `TARGET` choice goes when the modules change: the entry of the new table of
+/// the same slot whose param has the same id (else OFF = 0). The engine and the session
+/// both call this on the same descriptors, so they agree without a message.
+pub fn remap_choice(old: &Modules, new: &Modules, for_slot: usize, choice: usize) -> usize {
+    let Some(k) = choice.checked_sub(1) else {
+        return 0;
+    };
+    let mut hit: Option<(Slot, &'static str)> = None;
+    let mut i = 0;
+    visit(old, for_slot, &mut |slot, _, d| {
+        if i == k {
+            hit = Some((slot, d.id));
+        }
+        i += 1;
+    });
+    let Some((want_slot, want_id)) = hit else {
+        return 0;
+    };
+    let (mut found, mut i) = (0, 0);
+    visit(new, for_slot, &mut |slot, _, d| {
+        i += 1;
+        if found == 0 && slot == want_slot && d.id == want_id {
+            found = i;
+        }
+    });
+    found
 }
 
 /// Choice index (for the `TARGET` param) of `(slot, param)` in `table`, 0 if absent.
@@ -162,6 +215,7 @@ mod tests {
         let m = Modules {
             inst: &INST,
             seqs: [Some(&SEQ), None],
+            fx: [None; 3],
             mods: [Some(&LFO); 3],
         };
         let names = |j| {

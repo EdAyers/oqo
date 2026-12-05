@@ -104,12 +104,67 @@ fn max_voices(s: &Session) -> usize {
     }
 }
 
-/// The view halves of a track: the instrument's, the two sequencer slots' and the
-/// three modulator slots'.
+/// The view halves of a track: the instrument's, the two sequencer slots', the effect
+/// slots' (colour, space, glue) and the three modulator slots'.
 pub struct Views {
     pub inst: Box<dyn View>,
     pub seq: [Option<Box<dyn View>>; 2],
+    pub fx: [Option<Box<dyn View>>; 3],
     pub mods: [Option<Box<dyn View>>; MODS],
+    /// Which module each view above belongs to. `build_views` rebuilds a view when the
+    /// session's module in that slot is another one (a live swap), looking it up in the
+    /// registry. `None` = adopt whatever the session has on first use.
+    pub ids: Option<ViewIds>,
+}
+
+/// Descriptor ids of the modules the views were built for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ViewIds {
+    pub inst: &'static str,
+    pub seq: [Option<&'static str>; 2],
+    pub fx: [Option<&'static str>; 3],
+    pub mods: [Option<&'static str>; MODS],
+}
+
+impl Views {
+    /// Rebuilds the views of every slot whose module changed since the last call.
+    pub fn sync(&mut self, s: &Session) {
+        let want = ViewIds {
+            inst: s.desc.id,
+            seq: s.seqs.map(|d| d.map(|d| d.id)),
+            fx: s.fx.map(|d| d.map(|d| d.id)),
+            mods: s.mods.map(|d| d.map(|d| d.id)),
+        };
+        let Some(have) = self.ids else {
+            self.ids = Some(want);
+            return;
+        };
+        if have == want {
+            return;
+        }
+        let make = |id: &str| oqo_modules::find(id).map(|e| (e.view)());
+        if have.inst != want.inst
+            && let Some(v) = make(want.inst)
+        {
+            self.inst = v;
+        }
+        for i in 0..2 {
+            if have.seq[i] != want.seq[i] {
+                self.seq[i] = want.seq[i].and_then(make);
+            }
+        }
+        for i in 0..3 {
+            if have.fx[i] != want.fx[i] {
+                self.fx[i] = want.fx[i].and_then(make);
+            }
+        }
+        for i in 0..MODS {
+            if have.mods[i] != want.mods[i] {
+                self.mods[i] = want.mods[i].and_then(make);
+            }
+        }
+        self.ids = Some(want);
+    }
 }
 
 /// `time`/`dt`: the view's own clock (seconds), not audio time.
@@ -121,11 +176,13 @@ pub fn build_views(
     dt: f32,
     hud: &Hud,
 ) -> Scene {
+    views.sync(s);
     build_inner(
         s,
         snap,
         views.inst.as_mut(),
         &mut views.seq,
+        &mut views.fx,
         &mut views.mods,
         time,
         dt,
@@ -147,6 +204,7 @@ pub fn build(
         snap,
         view,
         &mut [None, None],
+        &mut [None, None, None],
         &mut [None, None, None],
         time,
         dt,
@@ -173,6 +231,9 @@ fn effective(snap: &Snapshot, slot: Slot, param: u16) -> Option<f32> {
         Slot::Host => snap.host_params.get(p),
         Slot::Sequencer(i) => snap.seq[i as usize & 1].params.get(p),
         Slot::Modulator(i) => snap.mods[(i as usize).min(MODS - 1)].params.get(p),
+        Slot::Colour => snap.fx[0].params.get(p),
+        Slot::Space => snap.fx[1].params.get(p),
+        Slot::Master => snap.fx[2].params.get(p),
         _ => None,
     }
     .copied()
@@ -184,6 +245,7 @@ fn build_inner(
     snap: &Snapshot,
     view: &mut dyn View,
     seq_views: &mut [Option<Box<dyn View>>; 2],
+    fx_views: &mut [Option<Box<dyn View>>; 3],
     mod_views: &mut [Option<Box<dyn View>>; MODS],
     time: f64,
     dt: f32,
@@ -199,6 +261,12 @@ fn build_inner(
         chain += &format!("{} > ", d.name);
     }
     chain += s.desc.name;
+    for d in s.fx[..2].iter().flatten() {
+        chain += &format!(" > {}", d.name);
+    }
+    if let Some(d) = s.fx[2] {
+        chain += &format!("  | {}", d.name);
+    }
     for (i, d) in s.mods.iter().enumerate() {
         if let (Some(d), true) = (d, s.mod_on[i]) {
             chain += &format!("   ~{} {}", i + 1, d.name);
@@ -251,6 +319,10 @@ fn build_inner(
                 let q = &snap.mods[(i as usize).min(MODS - 1)];
                 (&q.params, &q.telemetry)
             }
+            Slot::Colour | Slot::Space | Slot::Master => {
+                let q = &snap.fx[fx_k(page.slot)];
+                (&q.params, &q.telemetry)
+            }
             _ => (&snap.params, &snap.module),
         };
         let ctx = ViewCtx {
@@ -270,6 +342,12 @@ fn build_inner(
         if let Slot::Sequencer(i) = page.slot {
             if let Some(v) = seq_views[i as usize & 1].as_mut() {
                 v.draw(&ctx, &mut c);
+            }
+        } else if matches!(page.slot, Slot::Colour | Slot::Space | Slot::Master) {
+            let k = fx_k(page.slot);
+            match (s.fx[k], fx_views[k].as_mut()) {
+                (Some(_), Some(v)) => v.draw(&ctx, &mut c),
+                _ => host_stage::empty_effect(&mut c, page.title),
             }
         } else if let Slot::Modulator(i) = page.slot {
             // the module draws under a line the host owns: where it is aimed, how far
@@ -381,13 +459,21 @@ fn build_inner(
             &mut cells,
             2,
             ROWS - 1,
-            "z a q keys  <- -> page  shift: settings, routing, song  hold 1/2/3 + strip: modulate  space click  tab tempo  esc pad",
+            "<- -> page  up/dn fx  - = swap  shift: settings  hold 1/2/3 + strip: modulate  tab tempo",
             0.3,
         ),
     }
     // the beat pulses on the screen edge, brightest on the beat
     let pulse = (1.0 - snap.host.beat.max(0.0).fract()).powi(3);
     Scene { cells, mode, pulse }
+}
+
+fn fx_k(slot: Slot) -> usize {
+    match slot {
+        Slot::Colour => 0,
+        Slot::Space => 1,
+        _ => 2,
+    }
 }
 
 fn routing_info(s: &Session, snap: &Snapshot, m: usize) -> host_stage::RoutingInfo {

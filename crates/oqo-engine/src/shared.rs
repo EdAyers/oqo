@@ -10,6 +10,8 @@ pub const HOST_OFFSET: usize = 16;
 pub const HOST_CELL: usize = PARAM_CELL - HOST_OFFSET;
 /// Modulator slots per track.
 pub const MOD_SLOTS: usize = 3;
+/// Effect slots: colour, space (per track), glue (master).
+pub const FX_SLOTS: usize = 3;
 /// Words in a sequencer slot's effective-param cell (a module has ≤ 12 params).
 pub const SEQ_CELL: usize = 12;
 
@@ -27,6 +29,9 @@ pub struct Shared {
     pub modu: [Cell<TELEMETRY_WORDS>; MOD_SLOTS],
     pub mod_params: [Cell<SEQ_CELL>; MOD_SLOTS],
     pub mod_values: Cell<4>,
+    /// Effect slots (colour, space, glue): telemetry and effective params.
+    pub fx: [Cell<TELEMETRY_WORDS>; FX_SLOTS],
+    pub fx_params: [Cell<SEQ_CELL>; FX_SLOTS],
 }
 
 /// What the view of a sequencer slot gets.
@@ -58,6 +63,8 @@ pub struct Snapshot {
     pub host_params: Vec<f32>,
     pub seq: [SeqSnapshot; 2],
     pub mods: [ModSnapshot; MOD_SLOTS],
+    /// Colour, space, glue (zeros while the slot is empty).
+    pub fx: [SeqSnapshot; FX_SLOTS],
 }
 
 impl Shared {
@@ -86,6 +93,12 @@ impl Shared {
                     value: v[i],
                 })
             },
+            fx: std::array::from_fn(|i| SeqSnapshot {
+                telemetry: Telemetry {
+                    words: self.fx[i].read(),
+                },
+                params: self.fx_params[i].read().to_vec(),
+            }),
         }
     }
 }

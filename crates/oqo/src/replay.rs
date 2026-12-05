@@ -7,7 +7,7 @@ use crate::Track;
 use crate::session::Session;
 use oqo_engine::{Engine, Snapshot};
 use oqo_io::InputEvent;
-use oqo_module::{Command, ModuleEntry, NoteMsg, ParamAddr};
+use oqo_module::{Command, ModuleEntry, NoteMsg, ParamAddr, Slot};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 const TAIL_S: f64 = 0.6;
@@ -17,6 +17,9 @@ const TAIL_S: f64 = 0.6;
 pub enum Sent {
     Note(NoteMsg),
     Param(ParamAddr, f32),
+    /// A module handed to a slot (`Command::Swap`) or taken out of it (`Clear`).
+    Swap(Slot, &'static str),
+    Clear(Slot),
     Other,
 }
 
@@ -25,6 +28,8 @@ impl Sent {
         match c {
             Command::Note { msg, .. } => Sent::Note(*msg),
             Command::SetParam { addr, norm, .. } => Sent::Param(*addr, *norm),
+            Command::Swap { slot, desc, .. } => Sent::Swap(*slot, desc.id),
+            Command::Clear { slot, .. } => Sent::Clear(*slot),
             _ => Sent::Other,
         }
     }
@@ -48,6 +53,8 @@ pub struct Replay {
     pub session: Session,
     pub snaps: Vec<Snap>,
     pub dropped: (u32, u32),
+    /// Modules the engine handed back after swaps (it never frees them itself).
+    pub retired: usize,
     /// What reached the instrument after the sequencers: `(sample, message)`.
     pub tap: Vec<(u64, NoteMsg)>,
 }
@@ -74,14 +81,17 @@ pub fn run(events: &[InputEvent], entry: &'static ModuleEntry, sr: u32, opt: &Op
 
 pub fn run_track(events: &[InputEvent], track: &Track, sr: u32, opt: &Options) -> Replay {
     let (mut engine, shared) = track.engine(sr as f32).expect("engine");
-    let n_params = track.inst.desc.params.len();
+    // every instrument word: a live swap changes the module's param count
+    let n_params = oqo_engine::shared::HOST_OFFSET;
     engine.enable_tap(1 << 16);
     let mut session = track.session();
+    session.sample_rate = sr as f32;
     let t0 = events.first().map_or(0, |e| e.t().0);
     let (mut left, mut right) = (Vec::new(), Vec::new());
     let mut sent = Vec::new();
     let mut snaps = Vec::new();
     let mut cmds = session.start();
+    let (mut dropped, mut retired) = ((0, 0), 0);
 
     let to_sample = |t: u64| ((t.max(t0) - t0) as f64 * sr as f64 / 1e9).round() as u64;
     let mut last = 0u64;
@@ -134,6 +144,7 @@ pub fn run_track(events: &[InputEvent], track: &Track, sr: u32, opt: &Options) -
             sent.push((s, Sent::of(&c)));
             engine.push_command(c);
         }
+        drain(&mut engine, &mut dropped, &mut retired);
     }
     if let Some(every) = opt.snap_every {
         while next_snap <= end_secs + 0.25 {
@@ -146,10 +157,7 @@ pub fn run_track(events: &[InputEvent], track: &Track, sr: u32, opt: &Options) -
         let to = total.max(left.len() as u64);
         render_to(&mut engine, &mut left, &mut right, to, opt.chunk);
     }
-    let dropped = match engine.poll_reply() {
-        Some(oqo_module::Reply::Dropped { events, commands }) => (events, commands),
-        _ => (0, 0),
-    };
+    drain(&mut engine, &mut dropped, &mut retired);
     Replay {
         left,
         right,
@@ -159,7 +167,20 @@ pub fn run_track(events: &[InputEvent], track: &Track, sr: u32, opt: &Options) -
         session,
         snaps,
         dropped,
+        retired,
         tap: engine.tap().to_vec(),
+    }
+}
+
+/// Takes what the engine hands back (a retired module is simply dropped here: this
+/// thread is not the audio thread).
+fn drain(engine: &mut Engine, dropped: &mut (u32, u32), retired: &mut usize) {
+    while let Some(r) = engine.poll_reply() {
+        match r {
+            oqo_module::Reply::Dropped { events, commands } => *dropped = (events, commands),
+            oqo_module::Reply::Retired(_) => *retired += 1,
+            _ => {}
+        }
     }
 }
 

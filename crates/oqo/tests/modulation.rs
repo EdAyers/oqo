@@ -143,6 +143,7 @@ fn the_target_and_depth_are_host_params_so_set_mod_is_just_sugar() {
         &oqo_engine::targets::Modules {
             inst: oqo_mod_saw::ENTRY.desc,
             seqs: [None, None],
+            fx: [None; 3],
             mods: [Some(oqo_mod_lfo::ENTRY.desc), None, None],
         },
         0,

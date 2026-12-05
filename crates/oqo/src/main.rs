@@ -5,6 +5,7 @@
 //!   flags: --module <id> (any registered module, default saw; `oqo modules` lists them)
 //!          --shape <id> --play <id> (sequencers before the instrument: keys > shape > play > instrument; e.g. --shape chord --play arp)
 //!          --mod1 <id> --mod2 <id> --mod3 <id> (modulator slots, default lfo in all three; --no-mod empties them)
+//!          --colour <id> --space <id> --glue <id> (effects: colour and space per track, glue on the master; default none = bypass; `=`/`-` swap the module of the current page live)
 //!          --picker map|list (the modulation target picker; the grave key toggles it live)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
@@ -154,7 +155,31 @@ fn pick_track(a: &mut Args) -> Result<oqo::Track, String> {
             }
         };
     }
-    let mut t = oqo::Track::with_seqs(inst, shape, play).with_mods(mods);
+    let mut fx = [None; 3];
+    for (i, (flag, want)) in [
+        ("--colour", oqo_module::EffectSlot::Colour),
+        ("--space", oqo_module::EffectSlot::Space),
+        ("--glue", oqo_module::EffectSlot::Glue),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        if let Some(id) = a.opt::<String>(flag) {
+            let e = oqo_modules::find(&id).ok_or_else(|| {
+                format!(
+                    "no module {id:?}; registered: {}",
+                    oqo_modules::ids().join(", ")
+                )
+            })?;
+            if e.desc.kind != (oqo_module::Kind::Effect { slot: want }) {
+                return Err(format!("{id} is not an effect for {flag}"));
+            }
+            fx[i] = Some(e);
+        }
+    }
+    let mut t = oqo::Track::with_seqs(inst, shape, play)
+        .with_mods(mods)
+        .with_fx(fx);
     t.picker = match a.opt::<String>("--picker").as_deref() {
         None | Some("map") => oqo::session::PickerMode::Map,
         Some("list") => oqo::session::PickerMode::List,
@@ -254,8 +279,10 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
         "{} {}Hz buf {}",
         audio.out.device_name, audio.out.sample_rate, buffer
     );
+    let mut session = track.session();
+    session.sample_rate = audio.out.sample_rate as f32;
     let ctl = Arc::new(Control {
-        session: Mutex::new(track.session()),
+        session: Mutex::new(session),
         stats: Mutex::new(Default::default()),
         stop: Default::default(),
     });
@@ -285,13 +312,16 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     if selftest {
         spawn_selftest(window.injector(), tx.clone(), secs.unwrap_or(10.0));
     }
-    let (mut front, mut replies) = LiveFront::new(
+    let (mut front, replies) = LiveFront::new(
         ctl.clone(),
         &mut audio,
         track.views(),
         track.inst.desc.params.len(),
         device_line,
     );
+    // frees modules the engine retires (live swaps) off the audio thread, and counts drops
+    let reaper_stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reaper = live::spawn_reaper(replies, reaper_stop.clone());
     front.haptics = haptics;
     let wstats = window.run(
         WindowConfig {
@@ -326,10 +356,12 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
         live::pct(&mut fm.clone(), 0.5),
         live::pct(&mut fm, 0.99)
     );
-    while let Ok(r) = replies.pop() {
-        if let oqo_module::Reply::Dropped { events, commands } = r {
+    reaper_stop.store(true, Ordering::Relaxed);
+    if let Ok((events, commands, retired)) = reaper.join() {
+        if events > 0 || commands > 0 {
             rep += &format!("engine dropped events {events} commands {commands}\n");
         }
+        rep += &format!("modules swapped out and freed off the audio thread: {retired}\n");
     }
     let sess = ctl.session.lock().unwrap();
     rep += &format!(

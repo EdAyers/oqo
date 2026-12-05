@@ -14,6 +14,13 @@
 //! current page: the arp's LATCH); Tab taps the tempo. Esc toggles trackpad
 //! capture, cmd-q quits, Backspace resets the page. Caps Lock/F13 are never bound.
 //!
+//! Effects: the pages of a filled effect slot (colour, space, then the master's glue) follow
+//! the sequencer pages in the ring. An empty slot is a blank page outside the ring, so it can
+//! be filled: Up/Down walk the three effect slots, filled or not. `=` and `-` swap the module
+//! in the slot of the current page for the next/previous one that fits it (effects also cycle
+//! through empty = bypass), live and click-free: the session builds the new module and sends
+//! it as `Command::Swap`/`Clear`, carrying the params across by id. (Until the picker, M7.)
+//!
 //! Modulation: a modulator's pages come after the play sequencer's; holding shift on one
 //! shows its ROUTING (TARGET, DEPTH), a host page. Hold 1/2/3 and touch any strip: that
 //! param becomes modulator 1/2/3's target (the finger only points, it sets nothing) and
@@ -26,11 +33,12 @@ use oqo_engine::host_params::{
     HOST_PARAMS, KEY, MODE, MODS, ROUTING_PAGES, SCALE, SONG_PAGE, TEMPO, defaults_norm,
     host_pages, mod_depth, mod_target, song_scale,
 };
-use oqo_engine::targets::{Modules, Target, choice_of, targets};
+use oqo_engine::slot_seed;
+use oqo_engine::targets::{Modules, Target, choice_of, remap_choice, targets};
 use oqo_io::{InputEvent, Key, Nanos, Touch, TouchFrame, TouchPhase};
 use oqo_module::{
-    ActionPhase, Command, KeyLayout, Kind, Mods, ModuleDesc, NoteId, NoteMsg, PageDesc, ParamAddr,
-    ParamDesc, ParamKind, Scale, Slot,
+    ActionPhase, Command, EffectSlot, InitCtx, KeyLayout, Kind, MAX_SWAP_PARAMS, Mods, ModuleDesc,
+    ModuleEntry, NoteId, NoteMsg, PageDesc, ParamAddr, ParamDesc, ParamKind, Scale, Slot,
 };
 
 /// C natural minor from C3: a 7-note scale, so a row up (+3 degrees) is a fourth.
@@ -58,6 +66,14 @@ pub struct Page {
 /// The two sequencer slots' modules (shape, then play); `None` = empty = pass-through.
 pub type SeqDescs = [Option<&'static ModuleDesc>; 2];
 
+/// The effect slots' modules: colour, space, glue (the master's); `None` = empty = bypass.
+pub type FxDescs = [Option<&'static ModuleDesc>; 3];
+
+/// The effect slots in order, as page/command addresses.
+pub const FX_SLOT: [Slot; 3] = [Slot::Colour, Slot::Space, Slot::Master];
+/// What an empty effect slot's page is called.
+const FX_EMPTY: [&str; 3] = ["COLOUR", "SPACE", "GLUE"];
+
 /// The three modulator slots' modules; `None` = no module there (the slot cannot be used).
 pub type ModDescs = [Option<&'static ModuleDesc>; MODS];
 
@@ -69,15 +85,18 @@ const LIST_GAIN: f32 = 14.0;
 /// Page order: instrument pages, ENV, shape pages, play pages, SONG, SETTINGS.
 /// SETTINGS stays last (it is the shift layer of ENV); SONG sits just before it.
 pub fn pages_of(desc: &'static ModuleDesc, seqs: SeqDescs) -> Vec<Page> {
-    pages_of_track(desc, seqs, [None; MODS], [false; MODS])
+    pages_of_track(desc, seqs, [None; 3], [None; MODS], [false; MODS])
 }
 
-/// Page order: instrument pages, ENV, shape pages, play pages, the pages of each modulator
-/// that is `on`, SONG, SETTINGS, then the ROUTING page of each modulator that is on (the
-/// shift layer of its pages: reachable with shift, or by landing there from the shortcut).
+/// Page order: instrument pages, ENV, shape pages, play pages, the pages of each filled
+/// effect slot, the pages of each modulator that is `on`, SONG, SETTINGS, the ROUTING page
+/// of each modulator that is on (the shift layer of its pages: reachable with shift, or by
+/// landing there from the shortcut), and last a blank page for each empty effect slot
+/// (outside the ring: Up/Down reach it).
 pub fn pages_of_track(
     desc: &'static ModuleDesc,
     seqs: SeqDescs,
+    fx: FxDescs,
     mods: ModDescs,
     on: [bool; MODS],
 ) -> Vec<Page> {
@@ -100,6 +119,11 @@ pub fn pages_of_track(
             v.extend(d.pages.iter().map(page(Slot::Sequencer(i as u8))));
         }
     }
+    for (i, d) in fx.iter().enumerate() {
+        if let Some(d) = d {
+            v.extend(d.pages.iter().map(page(FX_SLOT[i])));
+        }
+    }
     for (i, d) in mods.iter().enumerate() {
         if let (Some(d), true) = (d, on[i]) {
             v.extend(d.pages.iter().map(page(Slot::Modulator(i as u8))));
@@ -112,7 +136,21 @@ pub fn pages_of_track(
             v.push(page(Slot::Host)(&ROUTING_PAGES[i]));
         }
     }
+    for (i, d) in fx.iter().enumerate() {
+        if d.is_none() {
+            v.push(Page {
+                title: FX_EMPTY[i],
+                slot: FX_SLOT[i],
+                params: &[],
+            });
+        }
+    }
     v
+}
+
+/// The blank page of an empty effect slot.
+pub fn is_blank(p: &Page) -> bool {
+    p.params.is_empty()
 }
 
 /// Which modulator's ROUTING page is this (the host's TARGET/DEPTH strips)?
@@ -136,6 +174,14 @@ pub fn is_song(p: &Page) -> bool {
 /// Is this the host's ENV page (the one shift turns into SETTINGS)?
 pub fn is_env(p: &Page) -> bool {
     p.slot == Slot::Host && p.params.first() == Some(&(oqo_engine::host_params::ENV_ATTACK as u8))
+}
+
+fn fx_i(slot: Slot) -> usize {
+    match slot {
+        Slot::Colour => 0,
+        Slot::Space => 1,
+        _ => 2,
+    }
 }
 
 /// What a finger is doing: driving a strip, pointing at a param for the modulation
@@ -185,6 +231,8 @@ struct HeldNote {
 pub struct Session {
     pub desc: &'static ModuleDesc,
     pub seqs: SeqDescs,
+    /// Colour, space, glue.
+    pub fx: FxDescs,
     pub pages: Vec<Page>,
     /// The page ←/→ is on (an index into `pages`); [`Session::page`] is what is shown.
     pub page: usize,
@@ -195,6 +243,8 @@ pub struct Session {
     pub host_norm: Vec<f32>,
     /// Base values of the sequencer slots' params.
     pub seq_norm: [Vec<f32>; 2],
+    /// Base values of the effect slots' params.
+    pub fx_norm: [Vec<f32>; 3],
     /// Base values of the modulator slots' params.
     pub mod_norm: [Vec<f32>; MODS],
     pub mods: ModDescs,
@@ -210,6 +260,10 @@ pub struct Session {
     host_sent: Vec<f32>,
     seq_sent: [Vec<f32>; 2],
     mod_sent: [Vec<f32>; MODS],
+    fx_sent: [Vec<f32>; 3],
+    /// Sample rate modules built for a live swap are created at (set by whoever owns the
+    /// audio: live start-up, replay).
+    pub sample_rate: f32,
     /// Tap-tempo: recent tap times.
     taps: Vec<Nanos>,
     /// Where the held click (Space) went, so its release goes there too.
@@ -259,11 +313,16 @@ impl Session {
         let m = Modules {
             inst: desc,
             seqs,
+            fx: [None; 3],
             mods,
         };
         Self {
             desc,
             seqs,
+            fx: [None; 3],
+            fx_norm: [Vec::new(), Vec::new(), Vec::new()],
+            fx_sent: [Vec::new(), Vec::new(), Vec::new()],
+            sample_rate: 48_000.0,
             pages: pages_of(desc, seqs),
             mods,
             mod_on: [false; MODS],
@@ -299,6 +358,37 @@ impl Session {
         }
     }
 
+    /// The same session with modules in the effect slots (colour, space, glue).
+    pub fn with_fx(mut self, fx: FxDescs) -> Self {
+        self.fx = fx;
+        for i in 0..3 {
+            self.fx_norm[i] = fx[i].map_or(Vec::new(), |d| {
+                d.params.iter().map(ParamDesc::default_norm).collect()
+            });
+            self.fx_sent[i] = self.fx_norm[i].clone();
+        }
+        self.rebuild();
+        self
+    }
+
+    /// The track's modules as descriptors.
+    pub fn modules(&self) -> Modules<'static> {
+        Modules {
+            inst: self.desc,
+            seqs: self.seqs,
+            fx: self.fx,
+            mods: self.mods,
+        }
+    }
+
+    /// Pages and target tables after the modules changed.
+    fn rebuild(&mut self) {
+        let m = self.modules();
+        self.tables = std::array::from_fn(|j| targets(&m, j));
+        self.pages = pages_of_track(self.desc, self.seqs, self.fx, self.mods, self.mod_on);
+        self.page = self.page.min(self.pages.len() - 1);
+    }
+
     /// Commands every run starts with (the session is the source of truth for the scale).
     pub fn start(&self) -> Vec<Command> {
         vec![Command::SetScale(self.scale)]
@@ -316,7 +406,10 @@ impl Session {
         (0..self.pages.len())
             .filter(|&i| {
                 let p = &self.pages[i];
-                !is_song(p) && is_routing(p).is_none() && !(has_env && is_settings(p))
+                !is_song(p)
+                    && is_routing(p).is_none()
+                    && !is_blank(p)
+                    && !(has_env && is_settings(p))
             })
             .collect()
     }
@@ -377,6 +470,7 @@ impl Session {
             Slot::Host => self.host_norm[p],
             Slot::Sequencer(i) => self.seq_norm[i as usize & 1][p],
             Slot::Modulator(i) => self.mod_norm[(i as usize).min(MODS - 1)][p],
+            Slot::Colour | Slot::Space | Slot::Master => self.fx_norm[fx_i(slot)][p],
             _ => self.norm[p],
         }
     }
@@ -391,6 +485,10 @@ impl Session {
             Slot::Modulator(i) => {
                 let i = (i as usize).min(MODS - 1);
                 (&mut self.mod_norm[i], &mut self.mod_sent[i])
+            }
+            Slot::Colour | Slot::Space | Slot::Master => {
+                let i = fx_i(slot);
+                (&mut self.fx_norm[i], &mut self.fx_sent[i])
             }
             _ => (&mut self.norm, &mut self.sent),
         }
@@ -407,6 +505,11 @@ impl Session {
             Slot::Modulator(i) => {
                 &self.mods[(i as usize).min(MODS - 1)]
                     .expect("page of an empty modulator slot")
+                    .params[param as usize]
+            }
+            Slot::Colour | Slot::Space | Slot::Master => {
+                &self.fx[fx_i(slot)]
+                    .expect("page of an empty effect slot")
                     .params[param as usize]
             }
             _ => &self.desc.params[param as usize],
@@ -513,6 +616,9 @@ impl Session {
                     None => ring[n - 1],
                 };
             }
+            Key::Equal if !self.cmd_held() => self.cycle(1, out),
+            Key::Minus if !self.cmd_held() => self.cycle(-1, out),
+            Key::Up | Key::Down => self.walk_fx(key == Key::Down),
             Key::Space if self.picker.is_some() => self.pick_random(out),
             Key::Grave => {
                 self.picker_mode = match self.picker_mode {
@@ -810,6 +916,185 @@ impl Session {
         self.fingers = next;
     }
 
+    // ------------------------------------------------------------ swapping modules
+
+    /// Up/Down: the first page of the next (Down) or previous (Up) effect slot, filled or
+    /// not, wrapping; from a page that is not an effect page Down goes to colour, Up to glue.
+    fn walk_fx(&mut self, down: bool) {
+        let cur = FX_SLOT
+            .iter()
+            .position(|&s| s == self.pages[self.page].slot);
+        let to = match (cur, down) {
+            (None, true) => 0,
+            (None, false) => 2,
+            (Some(i), true) => (i + 1) % 3,
+            (Some(i), false) => (i + 2) % 3,
+        };
+        if let Some(i) = self.pages.iter().position(|p| p.slot == FX_SLOT[to]) {
+            self.page = i;
+        }
+    }
+
+    /// The slot the current page belongs to (ENV is the instrument's); `None` on SONG,
+    /// SETTINGS and ROUTING.
+    fn page_slot(&self) -> Option<Slot> {
+        let pg = &self.pages[self.page];
+        match pg.slot {
+            Slot::Host if is_env(pg) => Some(Slot::Instrument),
+            Slot::Host => None,
+            s => Some(s),
+        }
+    }
+
+    /// `=` / `-`: the module in the current page's slot becomes the next / previous one
+    /// that fits it. Instruments, sequencers and modulators cycle among their own kind;
+    /// effects cycle through the effects for the slot with empty (bypass) first.
+    fn cycle(&mut self, dir: i32, out: &mut Vec<Command>) {
+        let Some(slot) = self.page_slot() else {
+            return;
+        };
+        let fits = |e: &&ModuleEntry| match (slot, e.desc.kind) {
+            (Slot::Instrument, Kind::Voiced { .. }) => true,
+            (Slot::Sequencer(_), Kind::Sequencer) => true,
+            (Slot::Modulator(_), Kind::Modulator { .. }) => true,
+            (Slot::Colour, Kind::Effect { slot: s }) => s == EffectSlot::Colour,
+            (Slot::Space, Kind::Effect { slot: s }) => s == EffectSlot::Space,
+            (Slot::Master, Kind::Effect { slot: s }) => s == EffectSlot::Glue,
+            _ => false,
+        };
+        let mut cands: Vec<Option<&'static ModuleEntry>> = Vec::new();
+        if matches!(slot, Slot::Colour | Slot::Space | Slot::Master) {
+            cands.push(None);
+        }
+        cands.extend(oqo_modules::REGISTRY.iter().copied().filter(fits).map(Some));
+        let cur = self.modules().desc_of(slot).map(|d| d.id);
+        let at = cands
+            .iter()
+            .position(|c| c.map(|e| e.desc.id) == cur)
+            .unwrap_or(0);
+        let next = (at as i32 + dir).rem_euclid(cands.len() as i32) as usize;
+        if next != at {
+            self.swap_slot(slot, cands[next], out);
+        }
+    }
+
+    /// Puts `entry` (or nothing, for an effect or sequencer slot) into `slot`: builds the
+    /// module here (control thread), carries the params across by id, keeps every
+    /// modulator on a target that still exists, rebuilds the pages, and sends the
+    /// command. The engine makes the same remap with the same descriptors.
+    pub fn swap_slot(
+        &mut self,
+        slot: Slot,
+        entry: Option<&'static ModuleEntry>,
+        out: &mut Vec<Command>,
+    ) {
+        let old = self.modules();
+        let old_desc = old.desc_of(slot);
+        let Some(norm_old) = (match slot {
+            Slot::Instrument => Some(self.norm.clone()),
+            Slot::Sequencer(i) if i < 2 => Some(self.seq_norm[i as usize].clone()),
+            Slot::Colour | Slot::Space | Slot::Master => Some(self.fx_norm[fx_i(slot)].clone()),
+            Slot::Modulator(i) if (i as usize) < MODS => Some(self.mod_norm[i as usize].clone()),
+            _ => None,
+        }) else {
+            return;
+        };
+        // the params of the new module: same id keeps its (plain) value
+        let carried: Vec<f32> = match entry {
+            Some(e) => e
+                .desc
+                .params
+                .iter()
+                .map(|d| {
+                    old_desc
+                        .and_then(|od| {
+                            od.params
+                                .iter()
+                                .position(|p| p.id == d.id)
+                                .map(|k| (&od.params[k], norm_old[k]))
+                        })
+                        .map_or(d.default_norm(), |(od, n)| d.to_norm(od.to_plain(n)))
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        match entry {
+            Some(e) => {
+                let module = (e.create)(&InitCtx {
+                    sample_rate: self.sample_rate,
+                    seed: slot_seed(slot, crate::TRACK_SEED),
+                });
+                let mut params_norm = [0.0; MAX_SWAP_PARAMS];
+                for (a, b) in params_norm.iter_mut().zip(&carried) {
+                    *a = *b;
+                }
+                out.push(Command::Swap {
+                    track: 0,
+                    slot,
+                    desc: e.desc,
+                    module,
+                    params_norm,
+                    at: None,
+                });
+            }
+            None => out.push(Command::Clear {
+                track: 0,
+                slot,
+                at: None,
+            }),
+        }
+        // the session's own picture
+        let new_desc = entry.map(|e| e.desc);
+        match slot {
+            Slot::Instrument => {
+                if let Some(d) = new_desc {
+                    self.desc = d;
+                }
+                self.sent = carried.clone();
+                self.norm = carried;
+            }
+            Slot::Sequencer(i) => {
+                self.seqs[i as usize] = new_desc;
+                self.seq_sent[i as usize] = carried.clone();
+                self.seq_norm[i as usize] = carried;
+            }
+            Slot::Colour | Slot::Space | Slot::Master => {
+                let i = fx_i(slot);
+                self.fx[i] = new_desc;
+                self.fx_sent[i] = carried.clone();
+                self.fx_norm[i] = carried;
+            }
+            Slot::Modulator(i) => {
+                if let Some(d) = new_desc {
+                    self.mods[i as usize] = Some(d);
+                }
+                self.mod_sent[i as usize] = carried.clone();
+                self.mod_norm[i as usize] = carried;
+            }
+            _ => {}
+        }
+        // modulators keep their targets where the param still exists (the engine does the same)
+        let new = self.modules();
+        for j in 0..MODS {
+            let t = mod_target(j);
+            let c = self.choice(j);
+            let n = remap_choice(&old, &new, j, c);
+            if n != c {
+                let q = HOST_PARAMS[t].to_norm(n as f32);
+                self.host_norm[t] = q;
+                self.host_sent[t] = q;
+            }
+        }
+        self.fingers.clear();
+        self.picker = None;
+        self.strip_active = [false; STRIPS];
+        self.rebuild();
+        // land on the slot's first page (an emptied slot is its blank page)
+        if let Some(i) = self.pages.iter().position(|p| p.slot == slot) {
+            self.page = i;
+        }
+    }
+
     // ------------------------------------------------------------ modulation
 
     /// The modulator (0..3) whose number key is held: the shortcut is active.
@@ -941,8 +1226,7 @@ impl Session {
     fn join(&mut self, m: usize) {
         if !self.mod_on[m] {
             self.mod_on[m] = true;
-            self.pages = pages_of_track(self.desc, self.seqs, self.mods, self.mod_on);
-            self.page = self.page.min(self.pages.len() - 1);
+            self.rebuild();
         }
     }
 
@@ -1200,7 +1484,7 @@ mod tests {
         // no ENV page; SETTINGS is an ordinary page, without a VOICES strip (one voice)
         assert_eq!(
             s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-            ["P", "SONG", "SETTINGS"]
+            ["P", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"]
         );
         assert_eq!(s.ring_len(), 2, "SONG is reached with shift only");
         assert_eq!(s.pages[2].params.len(), 3);
@@ -1277,7 +1561,7 @@ mod tests {
         let titles = |s: &Session| s.pages.iter().map(|p| p.title).collect::<Vec<_>>();
         assert_eq!(
             titles(&s),
-            ["SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS"]
+            ["SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"]
         );
         // the ring skips SONG and SETTINGS
         assert_eq!(s.ring(), [0, 1, 2, 3]);
