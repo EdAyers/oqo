@@ -16,12 +16,15 @@ pub fn shape(i: usize, v: f32) -> f32 {
     }
 }
 
-/// Gain that keeps a half-scale input at about half scale whatever the drive: more drive
-/// then means more density, not just more level.
+/// The level (of the bus, before the master gain) the drive keeps: a typical chord is
+/// around here, so more drive then means more density, not just more level.
+const REF: f32 = 0.7;
+
+/// Gain that keeps a signal at `REF` at about `REF` whatever the drive.
 fn makeup(i: usize, g: f32) -> f32 {
     match i {
         2 => 1.0,
-        _ => 0.5 / shape(i, 0.5 * g).abs().max(0.05),
+        _ => REF / shape(i, REF * g).abs().max(0.05),
     }
 }
 

@@ -398,10 +398,32 @@ fn spawn_selftest(inj: oqo_edge::window::Injector, tx: Sender<InputEvent>, secs:
             (seed >> 33) as f64 / (1u64 << 31) as f64
         };
         let mut phase_y = 0.0f32;
+        // module swaps through the window path (Down, =, =, Right, =, =): they hit the colour
+        // slot, then whichever page Right turns to; with `--colour drive --glue glue` that is
+        // drive out and in, glue out and in. The engine retires modules without a free and
+        // the report counts them.
+        let start = Instant::now();
+        let mut swaps = vec![
+            (1.2, Key::Down),
+            (1.4, Key::Equal),
+            (1.8, Key::Equal),
+            (2.0, Key::Right),
+            (2.2, Key::Equal),
+            (2.6, Key::Equal),
+        ]
+        .into_iter()
+        .peekable();
         let mut next_key = Instant::now();
         let mut key_up_at: Option<(Instant, Key)> = None;
         while Instant::now() < t_end {
             let now = Instant::now();
+            if let Some(&(at, k)) = swaps.peek()
+                && now.duration_since(start).as_secs_f64() >= at
+            {
+                inj.key(k, true);
+                inj.key(k, false);
+                swaps.next();
+            }
             if now >= next_key {
                 let k = keys[i % keys.len()];
                 i += 1;

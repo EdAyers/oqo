@@ -10,7 +10,7 @@ static PARAMS: [ParamDesc; 4] = [
         0.0,
         Curve::Linear,
         Unit::Db,
-        -14.0,
+        -8.0,
     ),
     ParamDesc::continuous("ratio", "RATIO", 1.0, 10.0, Curve::Exp, Unit::Ratio, 2.0),
     ParamDesc::continuous(
@@ -33,7 +33,7 @@ static PAGES: [PageDesc; 1] = [PageDesc {
 static PRESETS: [PresetDesc; 2] = [
     PresetDesc {
         name: "gentle",
-        values: &[("thresh", -14.0), ("ratio", 2.0), ("makeup", 1.0)],
+        values: &[("thresh", -8.0), ("ratio", 2.0), ("makeup", 1.0)],
     },
     PresetDesc {
         name: "squash",

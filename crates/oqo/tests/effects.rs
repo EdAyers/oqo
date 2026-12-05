@@ -314,10 +314,9 @@ fn the_effect_pages_render_and_the_frames_are_looked_at() {
     let mut b = Builder::default();
     b.key(100.0, Key::Z, true);
     b.key(150.0, Key::H, true);
-    // page to the effects: FILTER OSC ENV, then DRIVE, ECHO, GLUE
-    for k in 0..3 {
-        key_ev(&mut b, 400.0 + 100.0 * k as f64, Key::Right);
-    }
+    // Down: the colour slot's page (the instrument's page count does not matter), then Right
+    // turns through ECHO and GLUE
+    key_ev(&mut b, 400.0, Key::Down);
     // DRIVE: push the strip
     b.drag(800.0, 200.0, &[(1, 0.1, 0.3)], &[(1, 0.1, 0.8)]);
     key_ev(&mut b, 1200.0, Key::Right); // ECHO
@@ -373,4 +372,59 @@ fn the_effect_pages_render_and_the_frames_are_looked_at() {
     }
     assert_eq!(seen.len(), 3, "{seen:?}");
     let _ = Session::new(saw().desc);
+}
+
+/// A chord through the saw with one effect at its defaults: loudness against the dry chord.
+fn chord_rms(fx: [Option<&'static oqo_module::ModuleEntry>; 3]) -> (f32, f32) {
+    let (mut e, _) = Track::new(saw()).with_fx(fx).engine(SR as f32).unwrap();
+    e.push_command(set(Slot::Host, ENV_SUSTAIN, 1.0, &HOST_PARAMS));
+    for (k, d) in [0i16, 2, 4].into_iter().enumerate() {
+        e.push_command(Command::Note {
+            track: 0,
+            msg: NoteMsg::On {
+                id: NoteId(1 + k as u64),
+                degree: d,
+                chroma: 0,
+                velocity: 1.0,
+                mods: Mods::default(),
+            },
+            at: Some(0),
+        });
+    }
+    let n = SR as usize * 2;
+    let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+    for (a, b) in l.chunks_mut(256).zip(r.chunks_mut(256)) {
+        e.process(a, b);
+    }
+    let w = &l[SR as usize..];
+    (
+        analysis_rms(w),
+        w.iter().fold(0.0f32, |m, v| m.max(v.abs())),
+    )
+}
+
+fn analysis_rms(x: &[f32]) -> f32 {
+    oqo_engine::analysis::rms(x)
+}
+
+#[test]
+fn effects_at_their_defaults_keep_the_level_in_the_same_league_as_the_dry_chord() {
+    let dry = chord_rms([None; 3]);
+    for (name, fx) in [
+        ("drive", [Some(&oqo_mod_drive::ENTRY), None, None]),
+        ("delay", [None, Some(&oqo_mod_delay::ENTRY), None]),
+        ("glue", [None, None, Some(&oqo_mod_glue::ENTRY)]),
+    ] {
+        let (rms, peak) = chord_rms(fx);
+        let db = 20.0 * (rms / dry.0).log10();
+        eprintln!(
+            "{name}: rms {rms:.3} ({db:+.1} dB vs dry {:.3}), peak {peak:.3} (dry {:.3})",
+            dry.0, dry.1
+        );
+        assert!(
+            db.abs() < 9.0,
+            "{name} changes the level by {db:+.1} dB at defaults"
+        );
+        assert!(peak < 1.0, "{name} peaks at {peak}");
+    }
 }
