@@ -1,4 +1,4 @@
-use crate::desc::SYNC_BEATS;
+use crate::desc::{DIV_BEATS, HOLD, snap};
 use crate::{p, tel};
 use oqo_module::{
     ActionEvent, ActionPhase, Modulator, NoteEvent, ParamBlock, ProcessCtx, Stereo, Telemetry,
@@ -51,6 +51,9 @@ pub struct Lfo {
     free: f64,
     /// Beat where a synced cycle starts (0, or where RETRIG was clicked).
     anchor: f64,
+    /// The tempo division RATE is locked to, with the RATE it was locked at: the lock holds
+    /// while RATE stays put (so it follows tempo changes) and is re-decided when it moves.
+    lock: Option<(usize, f32)>,
     rng: u64,
     /// Index of the cycle the phase is in (a change draws a new random value).
     cycle: i64,
@@ -73,6 +76,7 @@ impl Lfo {
             sr: sample_rate,
             free: 0.0,
             anchor: 0.0,
+            lock: None,
             rng: seed,
             cycle: 0,
             draws: 0,
@@ -112,17 +116,26 @@ impl Modulator for Lfo {
                 self.draw();
             }
         }
-        let sync = params.index(p::SYNC).min(SYNC_BEATS.len() - 1);
-        let total = if sync == 0 {
-            self.free += params.get(p::RATE) as f64 * ctx.frames as f64 / self.sr as f64;
-            self.free
-        } else {
+        let rate = params.get(p::RATE);
+        let bpm = ctx.transport.tempo_bpm;
+        self.lock = match self.lock {
+            Some((d, at)) if rate < at * HOLD && rate > at / HOLD => Some((d, at)),
+            _ => snap(rate, bpm).map(|d| (d, rate)),
+        };
+        let (total, hz) = if let Some((d, _)) = self.lock {
             // locked to the clock: a function of the beat, so it is exact however the
             // host cuts blocks and follows tempo changes
             let end =
                 ctx.transport.beat + ctx.frames as f64 / ctx.transport.frames_per_beat(self.sr);
-            (end - self.anchor) / SYNC_BEATS[sync]
-        } + params.get(p::PHASE) as f64 / 360.0;
+            (
+                (end - self.anchor) / DIV_BEATS[d],
+                crate::desc::div_hz(d, bpm),
+            )
+        } else {
+            self.free += rate as f64 * ctx.frames as f64 / self.sr as f64;
+            (self.free, rate)
+        };
+        let total = total + params.get(p::PHASE) as f64 / 360.0;
         let idx = total.floor() as i64;
         if idx > self.cycle {
             for _ in 0..(idx - self.cycle).min(MAX_DRAWS) {
@@ -142,6 +155,8 @@ impl Modulator for Lfo {
         tel.words[tel::VALUE] = v;
         tel.words[tel::PHASE] = w;
         tel.words[tel::DRAWS] = self.draws as f32;
+        tel.words[tel::DIV] = self.lock.map_or(0.0, |(d, _)| d as f32 + 1.0);
+        tel.words[tel::HZ] = hz;
         tel.words[tel::HIST..tel::HIST + tel::HIST_LEN].copy_from_slice(&self.hist);
         v
     }
@@ -149,6 +164,121 @@ impl Modulator for Lfo {
     fn reset(&mut self) {
         self.free = 0.0;
         self.anchor = 0.0;
+        self.lock = None;
         self.cycle = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::desc::{DIVS, div_hz};
+    use oqo_module::{Ramp, Scale, Transport};
+
+    /// One 64-frame cell at `bpm`, beat `beat`; returns (locked division or none, Hz in effect).
+    fn cell(l: &mut Lfo, rate: f32, bpm: f32, beat: f64) -> (Option<usize>, f32) {
+        let t = Transport {
+            sample_pos: 0,
+            beat,
+            tempo_bpm: bpm,
+            playing: true,
+            beats_per_bar: 4,
+        };
+        let ctx = ProcessCtx {
+            frames: 64,
+            sample_rate: 48_000.0,
+            transport: &t,
+            scale: &Scale::MAJOR,
+        };
+        let ramps = [rate, 0.0, 0.0, 0.0].map(Ramp::flat);
+        let mut tel = Telemetry::default();
+        let v = l.process(
+            &ctx,
+            &ParamBlock { values: &ramps },
+            &[],
+            None,
+            &[],
+            &mut tel,
+        );
+        assert!((-1.0..=1.0).contains(&v));
+        let d = tel.words[tel::DIV] as usize;
+        (d.checked_sub(1), tel.words[tel::HZ])
+    }
+
+    #[test]
+    fn rate_snaps_to_a_division_near_it_and_is_free_between() {
+        let mut l = Lfo::new(48_000.0, 1);
+        // 120 BPM: 1/8 = 4 Hz. Inside the window (+-12%) it is the 1/8, at the exact Hz of it
+        for hz in [4.0, 3.6, 4.4] {
+            let (d, eff) = cell(&mut l, hz, 120.0, 0.0);
+            assert_eq!(d.map(|d| DIVS[d]), Some("1/8"), "{hz}");
+            assert_eq!(eff, 4.0);
+        }
+        // between detents: free Hz, and the Hz is what the strip says
+        for hz in [0.1, 0.3, 3.0, 5.0, 10.0, 18.0] {
+            let (d, eff) = cell(&mut l, hz, 120.0, 0.0);
+            assert_eq!((d, eff), (None, hz), "{hz}");
+        }
+        // every division is reachable at 120 BPM and lands on its own Hz
+        for (d, name) in DIVS.iter().enumerate() {
+            let hz = div_hz(d, 120.0);
+            if hz <= 20.0 {
+                assert_eq!(cell(&mut l, hz, 120.0, 0.0), (Some(d), hz), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_snapped_rate_follows_tempo_and_a_free_one_does_not() {
+        let mut l = Lfo::new(48_000.0, 1);
+        // set at 120 BPM on the 1/8, then the tempo moves with RATE untouched
+        assert_eq!(cell(&mut l, 4.0, 120.0, 0.0), (Some(3), 4.0));
+        for (bpm, hz) in [(150.0, 5.0), (90.0, 3.0), (60.0, 2.0), (120.0, 4.0)] {
+            assert_eq!(cell(&mut l, 4.0, bpm, 0.0), (Some(3), hz), "{bpm} bpm");
+        }
+        // touching RATE re-decides against the current tempo: 4.1 Hz is not near the
+        // 1/8 at 150 BPM (5 Hz), so it is free now
+        assert_eq!(cell(&mut l, 4.1, 150.0, 0.0), (None, 4.1));
+        // a free rate stays free through tempo changes that do not bring a division to it
+        let mut l = Lfo::new(48_000.0, 1);
+        for bpm in [120.0, 150.0, 70.0] {
+            assert_eq!(cell(&mut l, 3.0, bpm, 0.0), (None, 3.0), "{bpm} bpm");
+        }
+    }
+
+    #[test]
+    fn a_locked_lfo_is_a_function_of_the_beat() {
+        // same beat -> same phase however long it has been running; free one is not
+        let (mut a, mut b) = (Lfo::new(48_000.0, 1), Lfo::new(48_000.0, 1));
+        for i in 0..50 {
+            cell(&mut a, 4.0, 120.0, i as f64 * 0.01);
+        }
+        let t = |l: &mut Lfo| {
+            let tr = Transport {
+                sample_pos: 0,
+                beat: 3.0,
+                tempo_bpm: 120.0,
+                playing: true,
+                beats_per_bar: 4,
+            };
+            let ctx = ProcessCtx {
+                frames: 64,
+                sample_rate: 48_000.0,
+                transport: &tr,
+                scale: &Scale::MAJOR,
+            };
+            let ramps = [4.0, 0.0, 0.0, 0.0].map(Ramp::flat);
+            let mut tel = Telemetry::default();
+            l.process(
+                &ctx,
+                &ParamBlock { values: &ramps },
+                &[],
+                None,
+                &[],
+                &mut tel,
+            );
+            tel.words[tel::PHASE]
+        };
+        assert_eq!(t(&mut a), t(&mut b));
     }
 }

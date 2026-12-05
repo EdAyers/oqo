@@ -6,7 +6,8 @@ use crate::param::{MAX_NAME, ParamDesc, ParamKind};
 
 pub const MAX_BLOCK: usize = 64;
 pub const PAGE_PARAMS: usize = 4;
-pub const MAX_ENGINE_PAGES: usize = 3;
+/// One page of four, the OP-1 rule: every module has exactly one engine page.
+pub const MAX_ENGINE_PAGES: usize = 1;
 pub const TELEMETRY_WORDS: usize = 64;
 
 // ---------------------------------------------------------------- descriptor
@@ -109,15 +110,21 @@ impl ModuleDesc {
     /// Checks the declaration (run by the M2 harness for every module).
     pub fn validate(&self) -> Result<(), String> {
         let err = |m: String| Err(format!("{}: {m}", self.id));
+        const WHY: &str = "a module has one page of four params, like an OP-1 synth \
+            (four knobs, no hidden screens). Cut the least useful, or fold two related \
+            ones into one strip";
         if self.params.len() > MAX_ENGINE_PAGES * PAGE_PARAMS {
             return err(format!(
-                "{} params > {}",
+                "{} params, but {WHY}: the limit is {}",
                 self.params.len(),
                 MAX_ENGINE_PAGES * PAGE_PARAMS
             ));
         }
         if self.pages.len() > MAX_ENGINE_PAGES {
-            return err("too many pages".into());
+            return err(format!(
+                "{} pages, but {WHY}: put the four on one page",
+                self.pages.len()
+            ));
         }
         if self.telemetry.len() > TELEMETRY_WORDS {
             return err("telemetry too large".into());

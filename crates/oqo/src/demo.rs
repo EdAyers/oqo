@@ -97,12 +97,10 @@ pub fn events() -> Vec<InputEvent> {
     b.key(3900.0, Key::Z, false);
     b.key(3900.0, Key::D, false);
     b.key(3920.0, Key::C, false);
-    // page -> OSC: DETUNE, VIBRATO
-    b.key(4100.0, Key::Right, true);
-    b.key(4180.0, Key::Right, false);
+    // still the one SOUND page: DETUNE (strip 4), SWEEP (strip 3)
     b.key(4300.0, Key::E, true);
-    b.drag(4400.0, 700.0, &[(3, 0.1, 0.1)], &[(3, 0.1, 0.9)]);
-    b.drag(5200.0, 700.0, &[(4, 0.35, 0.05)], &[(4, 0.35, 0.8)]);
+    b.drag(4400.0, 700.0, &[(3, 0.85, 0.1)], &[(3, 0.85, 0.9)]);
+    b.drag(5200.0, 700.0, &[(4, 0.6, 0.05)], &[(4, 0.6, 0.8)]);
     b.key(6000.0, Key::E, false);
     // page -> ENV: ATTACK DECAY SUSTAIN RELEASE
     b.key(6100.0, Key::Right, true);
@@ -123,8 +121,6 @@ pub fn events() -> Vec<InputEvent> {
     b.key(8990.0, Key::LeftControl, false);
     b.key(9100.0, Key::Left, true);
     b.key(9150.0, Key::Left, false);
-    b.key(9200.0, Key::Left, true);
-    b.key(9250.0, Key::Left, false);
     b.tap(9400.0, Key::Z, 500.0);
     b.tap(10000.0, Key::Backspace, 30.0);
     b.evs.sort_by_key(|e| e.t().0);
@@ -141,12 +137,11 @@ pub fn seq_events() -> Vec<InputEvent> {
     b.key(100.0, Key::Z, true);
     b.key(2100.0, Key::Z, false);
     // pages: FILTER OSC ENV CHORD PLAY ARP
-    for k in 0..3 {
+    for k in 0..2 {
         b.tap(2200.0 + k as f64 * 60.0, Key::Right, 30.0);
     }
-    b.drag(2500.0, 300.0, &[(1, 0.1, 0.1)], &[(1, 0.1, 0.35)]); // SIZE: dyad, then TRIAD
+    b.drag(2500.0, 300.0, &[(1, 0.1, 0.1)], &[(1, 0.1, 0.35)]); // TYPE: dyad, then TRIAD
     b.tap(3000.0, Key::Right, 30.0);
-    b.tap(3060.0, Key::Right, 30.0);
     b.drag(3200.0, 300.0, &[(2, 0.1, 0.1)], &[(2, 0.1, 0.3)]); // RATE -> 1/8
     b.key(3600.0, Key::Z, true);
     b.tap(4000.0, Key::Space, 60.0); // LATCH on
@@ -171,7 +166,7 @@ pub fn seq_events() -> Vec<InputEvent> {
 
 /// The wobble-bass session (~8 s), for a track with the default modulators (`lfo` x3)
 /// on the saw: hold 1 and touch CUTOFF (LFO 1 aims there and the screen lands on its
-/// ROUTING), set DEPTH, go to the LFO's page and set SYNC to 1/8 (4 Hz at 120 BPM), raise
+/// ROUTING), set DEPTH, go to the LFO's page and set RATE to 4 Hz (it snaps to the 1/8 detent at 120 BPM), raise
 /// ENV SUSTAIN, play a held bass note; mid-note hold 2 and touch RES (LFO 2 joins, a free
 /// 2 Hz wobble on the resonance) while LFO 1 keeps wobbling the cutoff.
 pub fn mod_events() -> Vec<InputEvent> {
@@ -182,17 +177,22 @@ pub fn mod_events() -> Vec<InputEvent> {
     b.key(500.0, Key::Digit1, false);
     // DEPTH (strip 1) to +0.5
     b.drag(700.0, 150.0, &[(2, 0.35, 0.72)], &[(2, 0.35, 0.72)]);
-    // the LFO's WAVE page: SYNC (strip 1) zone 4 = 1/8
+    // the LFO's WAVE page: RATE (strip 1), log 0.05..20 Hz: 4 Hz is 0.7316 along it, inside
+    // the 1/8 detent at 120 BPM (which locks it to the clock)
     b.tap(1100.0, Key::Right, 30.0);
-    b.drag(1300.0, 150.0, &[(3, 0.35, 0.553)], &[(3, 0.35, 0.553)]);
+    b.drag(
+        1300.0,
+        150.0,
+        &[(3, 0.1, 0.06 + 0.88 * 0.7316)],
+        &[(3, 0.1, 0.06 + 0.88 * 0.7316)],
+    );
     // ENV: SUSTAIN (strip 2) full, so the held note does not die away
     b.tap(1700.0, Key::Left, 30.0);
     b.drag(1900.0, 150.0, &[(4, 0.6, 0.95)], &[(4, 0.6, 0.95)]);
     // the bass note
     b.key(2300.0, Key::Z, true);
-    // back to the FILTER page, hold 2 and touch RES (strip 1): LFO 2 joins
+    // back to the SOUND page, hold 2 and touch RES (strip 1): LFO 2 joins
     b.tap(3200.0, Key::Left, 30.0);
-    b.tap(3300.0, Key::Left, 30.0);
     b.key(4400.0, Key::Digit2, true);
     b.drag(4500.0, 150.0, &[(5, 0.35, 0.5)], &[(5, 0.35, 0.5)]);
     b.key(4800.0, Key::Digit2, false);

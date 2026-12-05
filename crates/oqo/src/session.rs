@@ -1277,23 +1277,21 @@ mod tests {
         let titles = |s: &Session| s.pages.iter().map(|p| p.title).collect::<Vec<_>>();
         assert_eq!(
             titles(&s),
-            [
-                "FILTER", "OSC", "ENV", "CHORD", "PLAY", "ARP", "SONG", "SETTINGS"
-            ]
+            ["SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS"]
         );
         // the ring skips SONG and SETTINGS
-        assert_eq!(s.ring(), [0, 1, 2, 3, 4, 5]);
+        assert_eq!(s.ring(), [0, 1, 2, 3]);
         let mut out = Vec::new();
         let press = |s: &mut Session, out: &mut Vec<Command>, k: Key| {
             s.feed(&key_ev(1, k, true), out);
             s.feed(&key_ev(2, k, false), out);
         };
-        for _ in 0..5 {
+        for _ in 0..3 {
             press(&mut s, &mut out, Key::Right);
         }
         assert_eq!((s.page().title, s.page().slot), ("ARP", Slot::Sequencer(1)));
         press(&mut s, &mut out, Key::Right);
-        assert_eq!(s.page().title, "FILTER", "the ring wraps");
+        assert_eq!(s.page().title, "SOUND", "the ring wraps");
         // shift+arrow: ENV, then SONG, then ENV again
         s.feed(&key_ev(3, Key::LeftShift, true), &mut out);
         press(&mut s, &mut out, Key::Right);
@@ -1318,7 +1316,7 @@ mod tests {
     fn space_clicks_the_current_modules_action_and_releases_it() {
         let mut s = seq_session();
         let mut out = Vec::new();
-        for _ in 0..5 {
+        for _ in 0..3 {
             s.feed(&key_ev(1, Key::Right, true), &mut out);
             s.feed(&key_ev(2, Key::Right, false), &mut out);
         }

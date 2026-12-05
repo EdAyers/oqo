@@ -26,7 +26,7 @@ static PARAMS: [ParamDesc; 2] = [
     ParamDesc::bipolar("fine", "FINE", 50.0, Curve::Linear, Unit::Cents),
 ];
 
-// Each param on exactly one page, ≤ 4 per page, ≤ 3 pages. Strips 1..4 left to right.
+// One page of at most 4 params, each on it (the OP-1 rule; validate refuses more). Strips 1..4 left to right.
 static PAGES: [PageDesc; 1] = [PageDesc {
     title: "SOUND",
     params: &[0, 1],

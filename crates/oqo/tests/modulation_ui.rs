@@ -73,15 +73,13 @@ fn holding_a_number_and_touching_a_strip_aims_that_modulator_and_lands_on_routin
     // pages: ~2's pages exist after the play pages, and the screen is on its ROUTING
     assert_eq!(
         titles(&s),
-        [
-            "FILTER", "OSC", "ENV", "WAVE", "PHASE", "SONG", "SETTINGS", "ROUTING"
-        ]
+        ["SOUND", "ENV", "WAVE", "SONG", "SETTINGS", "ROUTING"]
     );
     assert_eq!(is_routing(&s.pages[s.page]), Some(1));
     assert_eq!(s.pages[s.page].slot, Slot::Host);
     // modulator pages are in the ring, ROUTING is not
-    assert_eq!(s.ring(), [0, 1, 2, 3, 4]);
-    assert_eq!(s.pages[3].slot, Slot::Modulator(1));
+    assert_eq!(s.ring(), [0, 1, 2]);
+    assert_eq!(s.pages[2].slot, Slot::Modulator(1));
 }
 
 #[test]
@@ -130,11 +128,11 @@ fn a_strip_that_cannot_be_modulated_ignores_the_shortcut() {
         b.evs.sort_by_key(|e| e.t().0);
         b.evs
     });
-    s.feed(&demo_key(Key::Right, true), &mut out); // ~1 WAVE: RATE SYNC SHAPE SKEW
+    s.feed(&demo_key(Key::Right, true), &mut out); // ~1 WAVE: RATE SHAPE SKEW PHASE
     s.feed(&demo_key(Key::Right, false), &mut out);
     out.clear();
     let mut b = Builder::default();
-    assign(&mut b, 1000.0, Key::Digit2, 0.6, 2); // strip 2 = SHAPE: stepped
+    assign(&mut b, 1000.0, Key::Digit2, 0.35, 2); // strip 2 = SHAPE: stepped
     assert_eq!(
         feed(&mut s, &{
             b.evs.sort_by_key(|e| e.t().0);
@@ -223,13 +221,13 @@ fn hold_picker(s: &mut Session, moves: &[(f32, f32)], extra: Vec<InputEvent>) ->
 #[test]
 fn the_map_picks_by_absolute_position_previews_live_and_lift_selects() {
     let mut s = on_routing(PickerMode::Map);
-    // table of modulator 1: SAW (CUTOFF RES SWEEP DRIVE DETUNE VIBRATO), ENV (A D S R GLIDE)
+    // table of modulator 1: SAW (CUTOFF RES SWEEP DETUNE), ENV (A D S R GLIDE)
     let cols = s.picker_columns(0);
     assert_eq!(
         cols.iter()
             .map(|c| (c.label.as_str(), c.entries.len()))
             .collect::<Vec<_>>(),
-        [("SAW", 6), ("ENV", 5)]
+        [("SAW", 4), ("ENV", 5)]
     );
     let out = hold_picker(
         &mut s,
@@ -237,13 +235,13 @@ fn the_map_picks_by_absolute_position_previews_live_and_lift_selects() {
         vec![],
     );
     let t = sets(&out, Slot::Host, mod_target(0));
-    // CUTOFF is already the target (no command), then row 3 of 6 = DRIVE (choice 4), then
-    // ENV's first row ATTACK (choice 7), then row 4 = GLIDE (choice 11): previewed live
+    // CUTOFF is already the target (no command), then row 3 of 4 = SWEEP (choice 3), then
+    // ENV's first row ATTACK (choice 5), then row 4 = GLIDE (choice 9): previewed live
     let choices: Vec<usize> = t
         .iter()
         .map(|n| HOST_PARAMS[mod_target(0)].to_plain(*n).round() as usize)
         .collect();
-    assert_eq!(choices, [4, 7, 11], "{choices:?}");
+    assert_eq!(choices, [3, 5, 9], "{choices:?}");
     assert_eq!(s.target(0).map(|t| t.name), Some("GLIDE"));
 }
 
@@ -271,7 +269,7 @@ fn the_list_variant_steps_through_the_targets_in_page_order_one_click_each() {
     let mut s = on_routing(PickerMode::List);
     let list = s.list_choices(0);
     assert_eq!(list[0], 0, "OFF is the first entry");
-    assert_eq!(list.len(), 1 + 11);
+    assert_eq!(list.len(), 1 + 9);
     // slide down the pad: further along the list
     let clicks0 = s.clicks;
     let out = hold_picker(

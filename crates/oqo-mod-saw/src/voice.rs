@@ -1,10 +1,11 @@
-use crate::desc::{TEL_CUTOFF, TEL_DRIVE, TEL_Q, TEL_VOICE0};
+use crate::desc::{DRIVE, TEL_CUTOFF, TEL_DRIVE, TEL_Q, TEL_VOICE0};
 use crate::p;
 use oqo_module::{Stereo, Telemetry, Voice, VoiceCtx, VoiceStart, VoiceStatus};
 use std::f32::consts::{PI, TAU};
 
 const COEF_EVERY: u32 = 16;
-const VIBRATO_HZ: f32 = 5.5;
+/// 1 / DRIVE^0.35 (a const: no powf per sample).
+const DRIVE_COMP: f32 = 0.8597;
 
 fn tanh_approx(x: f32) -> f32 {
     let x = x.clamp(-3.0, 3.0);
@@ -36,7 +37,6 @@ pub struct SawVoice {
     p1: f32,
     p2: f32,
     ps: f32,
-    lfo: f32,
     ctr: u32,
     ic1: f32,
     ic2: f32,
@@ -55,7 +55,6 @@ impl SawVoice {
             p1: 0.0,
             p2: 0.0,
             ps: 0.0,
-            lfo: 0.0,
             ctr: 0,
             ic1: 0.0,
             ic2: 0.0,
@@ -70,24 +69,21 @@ impl SawVoice {
 
 impl Voice for SawVoice {
     fn start(&mut self, _note: &VoiceStart, _ctx: &VoiceCtx) {
-        // fresh oscillators and LFO; keep the filter state so a steal clicks less
+        // fresh oscillators; keep the filter state so a steal clicks less
         self.p1 = 0.0;
         self.p2 = 0.0;
         self.ps = 0.0;
-        self.lfo = 0.0;
         self.ctr = 0;
     }
 
     fn process(&mut self, ctx: &VoiceCtx, out: &mut Stereo, tel: &mut Telemetry) -> VoiceStatus {
         let n = ctx.frames;
         let sr = self.sr;
-        let (cut, res, envamt, drive, detune, vib) = (
+        let (cut, res, envamt, detune) = (
             ctx.params.ramp(p::CUTOFF),
             ctx.params.ramp(p::RES),
             ctx.params.ramp(p::ENV),
-            ctx.params.ramp(p::DRIVE),
             ctx.params.ramp(p::DETUNE),
-            ctx.params.ramp(p::VIBRATO),
         );
         // pitch is linear in semitones per sub-block (glide): exp2 per frame keeps the
         // output independent of where the host cuts it
@@ -101,12 +97,7 @@ impl Voice for SawVoice {
                 hz_const
             };
             let det = detune.at(i, n);
-            let vib_c = vib.at(i, n) * (self.lfo * TAU).sin();
-            self.lfo += VIBRATO_HZ / sr;
-            if self.lfo >= 1.0 {
-                self.lfo -= 1.0;
-            }
-            let f = hz_base * (vib_c / 1200.0).exp2();
+            let f = hz_base;
             let f1 = f * (det / 1200.0).exp2();
             let f2 = f * (-det / 1200.0).exp2();
             let (d1, d2, d3) = (f1 / sr, f2 / sr, f * 0.5 / sr);
@@ -117,8 +108,6 @@ impl Voice for SawVoice {
             self.p2 = (self.p2 + d2).fract();
             self.ps = (self.ps + d3).fract();
             let x = 0.45 * s1 + 0.45 * s2 + 0.3 * sub;
-
-            let dg = drive.at(i, n);
 
             // TPT state-variable lowpass; coefficients refreshed every COEF_EVERY samples
             if self.ctr.is_multiple_of(COEF_EVERY) {
@@ -137,7 +126,7 @@ impl Voice for SawVoice {
             self.ic1 = 2.0 * v1 - self.ic1;
             self.ic2 = 2.0 * v2 - self.ic2;
             // drive after the filter: saturating the filtered tone re-adds harmonics
-            let y = tanh_approx(v2 * dg) / dg.powf(0.35);
+            let y = tanh_approx(v2 * DRIVE) * DRIVE_COMP;
             out.l[i] += y;
             out.r[i] += y;
             peak = peak.max(y.abs());
@@ -146,7 +135,7 @@ impl Voice for SawVoice {
         // telemetry: module-wide words (identical from every voice) + my own level
         tel.words[TEL_CUTOFF] = cut.to;
         tel.words[TEL_Q] = res.to;
-        tel.words[TEL_DRIVE] = drive.to;
+        tel.words[TEL_DRIVE] = DRIVE;
         tel.words[TEL_VOICE0 + ctx.index] = peak * ctx.env.to;
         VoiceStatus::Active
     }

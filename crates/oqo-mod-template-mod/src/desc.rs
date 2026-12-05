@@ -9,7 +9,7 @@ static PARAMS: [ParamDesc; 2] = [
     ParamDesc::stepped("shape", "SHAPE", &["SIN", "TRI", "SQR", "RAMP"], 0),
 ];
 
-// Each param on exactly one page, ≤ 4 per page, ≤ 3 pages. Strips 1..4 left to right.
+// One page of at most 4 params, each on it (the OP-1 rule; validate refuses more). Strips 1..4 left to right.
 // The modulator owns all its strips; ROUTING (TARGET, DEPTH) is the host's, on shift.
 static PAGES: [PageDesc; 1] = [PageDesc {
     title: "WAVE",

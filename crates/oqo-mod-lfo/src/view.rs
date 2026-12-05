@@ -1,4 +1,4 @@
-use crate::desc::{SHAPES, SYNC_BEATS, SYNCS};
+use crate::desc::{DIVS, SHAPES};
 use crate::{p, shape, tel};
 use oqo_module::{Canvas, View, ViewCtx};
 
@@ -17,13 +17,14 @@ impl View for LfoView {
         let (w, h) = (cw as i32 * 2, ch as i32 * 4);
         let par = |i: usize| ctx.params.get(i).copied().unwrap_or(0.0);
         let sh = (par(p::SHAPE) as usize).min(SHAPES.len() - 1);
-        let sync = (par(p::SYNC) as usize).min(SYNCS.len() - 1);
         let skew = par(p::SKEW);
-        // cycles per second: the RATE, or the tempo's
-        let cps = if sync == 0 {
-            par(p::RATE)
+        // the telemetry says what is in effect: the locked division (and its Hz at the
+        // current tempo) or the free RATE
+        let div = ctx.telemetry.words[tel::DIV] as usize;
+        let cps = if ctx.telemetry.words[tel::HZ] > 0.0 {
+            ctx.telemetry.words[tel::HZ]
         } else {
-            ctx.host.tempo_bpm.max(1.0) / 60.0 / SYNC_BEATS[sync] as f32
+            par(p::RATE)
         }
         .max(1e-3);
         let span = (3.0 / cps).clamp(0.4, 12.0); // seconds shown: about three cycles
@@ -79,10 +80,10 @@ impl View for LfoView {
                 }
             }
         }
-        let rate = if sync == 0 {
-            format!("{:.2}Hz", par(p::RATE))
+        let rate = if div == 0 {
+            format!("{:.2}Hz", cps)
         } else {
-            format!("{} = {:.2}Hz", SYNCS[sync], cps)
+            format!("{} = {:.2}Hz", DIVS[(div - 1).min(DIVS.len() - 1)], cps)
         };
         canvas.text(
             0,

@@ -96,9 +96,9 @@ fn settings_is_a_shift_layer_not_a_ring_page_and_shift_arrows_reach_it() {
     let s = Session::new(oqo_mod_saw::ENTRY.desc);
     assert_eq!(
         s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
-        ["FILTER", "OSC", "ENV", "SONG", "SETTINGS"]
+        ["SOUND", "ENV", "SONG", "SETTINGS"]
     );
-    assert_eq!(s.ring_len(), 3);
+    assert_eq!(s.ring_len(), 2);
     // shift+→ jumps to the host pages from anywhere
     let mut s = s;
     let mut out = Vec::new();

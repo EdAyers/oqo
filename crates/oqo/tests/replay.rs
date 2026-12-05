@@ -157,14 +157,15 @@ fn params_follow_the_touches_on_every_page() {
     // FILTER page: strip 1 drag to y 0.9 -> CUTOFF; strip 2 to y 0.7 -> RES
     near(last_param(&rp, Slot::Instrument, 0, 4.0), strip(0.9));
     near(last_param(&rp, Slot::Instrument, 1, 4.0), strip(0.7));
-    // OSC page: DETUNE (y 0.9), VIBRATO (y 0.8)
-    near(last_param(&rp, Slot::Instrument, 4, 6.0), strip(0.9));
-    near(last_param(&rp, Slot::Instrument, 5, 6.0), strip(0.8));
+    // same page: DETUNE (strip 4, y 0.9), SWEEP (strip 3, y 0.8)
+    near(last_param(&rp, Slot::Instrument, 3, 6.0), strip(0.9));
+    near(last_param(&rp, Slot::Instrument, 2, 6.0), strip(0.8));
     // ENV page (host params): DECAY (strip 2, y 0.6), RELEASE (strip 4, y 0.7)
     near(last_param(&rp, Slot::Host, 1, 7.5), strip(0.6));
     near(last_param(&rp, Slot::Host, 3, 7.5), strip(0.7));
     // untouched params were never sent
     assert!(last_param(&rp, Slot::Instrument, 3, 4.0).is_none());
+    assert!(last_param(&rp, Slot::Instrument, 2, 4.0).is_none());
 }
 
 #[test]
@@ -200,18 +201,24 @@ fn pages_turn_and_backspace_resets_only_the_current_page() {
     };
     assert_eq!(
         [page(1.0), page(5.0), page(7.0), page(9.5)],
-        ["FILTER", "OSC", "ENV", "FILTER"]
+        ["SOUND", "SOUND", "ENV", "SOUND"]
     );
     let d = DEFAULT_MODULE.desc;
     let fin = &rp.session;
-    // FILTER page reset to defaults, the OSC page keeps what was dragged
+    // the SOUND page (the one dragged on, twice) is reset to defaults; the ENV page keeps
+    // what was dragged
     for i in 0..4 {
         assert!(
             (fin.norm[i] - d.params[i].default_norm()).abs() < 1e-6,
             "param {i}"
         );
     }
-    assert!(fin.norm[4] > 0.9 && fin.norm[5] > 0.8);
+    for i in [1, 3] {
+        assert!(
+            (fin.host_norm[i] - oqo_engine::host_params::HOST_PARAMS[i].default_norm()).abs()
+                > 0.05
+        );
+    }
 }
 
 #[test]

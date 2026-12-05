@@ -1,15 +1,17 @@
 use oqo_module::{Kind, ModuleDesc, PageDesc, ParamDesc, Unit};
 
-pub const SIZES: [&str; 4] = ["DYAD", "TRIAD", "7TH", "9TH"];
-pub const SUS: [&str; 3] = ["OFF", "SUS2", "SUS4"];
+/// TYPE: how many notes and which third. SUS2/SUS4 are triads with the third replaced
+/// (opt still turns any chord to sus4 while held, ctrl adds a 7th).
+pub const TYPES: [&str; 6] = ["DYAD", "TRIAD", "SUS2", "SUS4", "7TH", "9TH"];
+/// (`size`, `sus`) of each TYPE, as `seq::stack` takes them.
+pub const TYPE_SHAPE: [(usize, usize); 6] = [(0, 0), (1, 0), (1, 1), (1, 2), (2, 0), (3, 0)];
 pub const INV: [&str; 4] = ["ROOT", "1ST", "2ND", "3RD"];
 pub const VOICING: [&str; 3] = ["CLOSE", "OPEN", "WIDE"];
 /// Longest strum: the time from the first note of a chord to the last, in seconds.
 pub const MAX_STRUM: f32 = 0.12;
 
-static PARAMS: [ParamDesc; 5] = [
-    ParamDesc::stepped("size", "SIZE", &SIZES, 1),
-    ParamDesc::stepped("sus", "SUS", &SUS, 0),
+static PARAMS: [ParamDesc; 4] = [
+    ParamDesc::stepped("type", "TYPE", &TYPES, 1),
     ParamDesc::stepped("inv", "INV", &INV, 0),
     ParamDesc::stepped("voicing", "VOICING", &VOICING, 0),
     ParamDesc::continuous(
@@ -23,16 +25,10 @@ static PARAMS: [ParamDesc; 5] = [
     ),
 ];
 
-static PAGES: [PageDesc; 2] = [
-    PageDesc {
-        title: "CHORD",
-        params: &[0, 1, 2, 3],
-    },
-    PageDesc {
-        title: "PLAY",
-        params: &[4],
-    },
-];
+static PAGES: [PageDesc; 1] = [PageDesc {
+    title: "CHORD",
+    params: &[0, 1, 2, 3],
+}];
 
 static TELEMETRY: [&str; 14] = [
     "root", "count", "chords", "held", "", "", "", "", "d0", "d1", "d2", "d3", "d4", "d5",

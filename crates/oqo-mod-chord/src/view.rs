@@ -34,9 +34,8 @@ impl View for ChordView {
             0,
             0,
             &format!(
-                "CHORD {}  SUS {}  INV {}  {}",
-                name(p::SIZE, &crate::desc::SIZES),
-                name(p::SUS, &crate::desc::SUS),
+                "CHORD {}  INV {}  {}",
+                name(p::TYPE, &crate::desc::TYPES),
                 name(p::INV, &crate::desc::INV),
                 name(p::VOICING, &crate::desc::VOICING)
             ),

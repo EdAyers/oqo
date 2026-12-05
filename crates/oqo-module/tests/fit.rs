@@ -2,7 +2,7 @@
 //! (descriptors only, validated), plus a real chord → arp chain written
 //! against the `Sequencer` trait. Mirrors `docs/modules.md` §Fit test.
 
-use oqo_module::Curve::{Exp, Linear, Pow};
+use oqo_module::Curve::{Exp, Linear};
 use oqo_module::Unit as U;
 use oqo_module::*;
 
@@ -30,11 +30,9 @@ static SAW: ModuleDesc = ModuleDesc {
         ParamDesc::continuous("cutoff", "CUTOFF", 90.0, 13000.0, Exp, U::Hz, 1200.0),
         ParamDesc::continuous("res", "RES", 0.55, 9.0, Exp, U::None, 1.0),
         ParamDesc::continuous("envamt", "SWEEP", 0.0, 6.0, Linear, U::None, 2.0),
-        ParamDesc::continuous("drive", "DRIVE", 1.0, 25.0, Pow(2.0), U::Ratio, 1.5),
         ParamDesc::continuous("detune", "DETUNE", 0.0, 45.0, Linear, U::Cents, 9.0),
-        ParamDesc::continuous("vibrato", "VIBRATO", 0.0, 90.0, Pow(2.0), U::Cents, 0.0),
     ],
-    pages: &[page("FILTER", &[0, 1, 2, 3]), page("OSC", &[4, 5])],
+    pages: &[page("SOUND", &[0, 1, 2, 3])],
     action: None,
     presets: &[PresetDesc {
         name: "BITE",
@@ -68,12 +66,8 @@ static PLAITS: ModuleDesc = ModuleDesc {
             ],
             0,
         ),
-        ParamDesc::continuous("lpg_decay", "DECAY", 0.0, 1.0, Linear, U::None, 0.5),
-        ParamDesc::continuous("lpg_colour", "COLOUR", 0.0, 1.0, Linear, U::None, 0.5),
-        ParamDesc::bipolar("tune", "TUNE", 12.0, Linear, U::Semitones),
-        ParamDesc::continuous("aux", "AUX", 0.0, 1.0, Linear, U::Percent, 0.0),
     ],
-    pages: &[page("MACRO", &[0, 1, 2, 3]), page("LPG", &[4, 5, 6, 7])],
+    pages: &[page("MACRO", &[0, 1, 2, 3])],
     action: None,
     presets: &[],
     telemetry: &["model", "trigs", "scope0..31"],
@@ -91,10 +85,8 @@ static KIT: ModuleDesc = ModuleDesc {
         ParamDesc::bipolar("pitch", "PITCH", 12.0, Linear, U::Semitones),
         ParamDesc::continuous("decay", "DECAY", 0.4, 2.5, Exp, U::Ratio, 1.0),
         ParamDesc::bipolar("tone", "TONE", 1.0, Linear, U::None),
-        ParamDesc::continuous("crush", "CRUSH", 0.0, 1.0, Pow(2.0), U::None, 0.0),
-        ParamDesc::continuous("human", "HUMAN", 0.0, 1.0, Linear, U::Percent, 0.0),
     ],
-    pages: &[page("KIT", &[0, 1, 2, 3]), page("DIRT", &[4, 5])],
+    pages: &[page("KIT", &[0, 1, 2, 3])],
     action: None,
     presets: &[],
     telemetry: &["hits[16]", "level[16]"],
@@ -116,11 +108,8 @@ static ARP: ModuleDesc = ModuleDesc {
         ),
         ParamDesc::continuous("gate", "GATE", 0.05, 1.0, Linear, U::Percent, 0.6),
         ParamDesc::stepped("octs", "OCTS", &["1", "2", "3", "4"], 0),
-        ParamDesc::bipolar("swing", "SWING", 0.5, Linear, U::Percent),
-        ParamDesc::continuous("prob", "PROB", 0.0, 1.0, Linear, U::Percent, 1.0),
-        ParamDesc::continuous("accent", "ACCENT", 0.0, 1.0, Linear, U::Percent, 0.3),
     ],
-    pages: &[page("ARP", &[0, 1, 2, 3]), page("FEEL", &[4, 5, 6])],
+    pages: &[page("ARP", &[0, 1, 2, 3])],
     action: action("LATCH"),
     presets: &[],
     telemetry: &["step", "held", "latched", "steps_count"],
@@ -132,13 +121,17 @@ static CHORD: ModuleDesc = ModuleDesc {
     name: "CHORD",
     kind: Kind::Sequencer,
     params: &[
-        ParamDesc::stepped("size", "SIZE", &["DYAD", "TRIAD", "7TH", "9TH"], 1),
-        ParamDesc::stepped("sus", "SUS", &["OFF", "SUS2", "SUS4"], 0),
+        ParamDesc::stepped(
+            "type",
+            "TYPE",
+            &["DYAD", "TRIAD", "SUS2", "SUS4", "7TH", "9TH"],
+            1,
+        ),
         ParamDesc::stepped("inv", "INV", &["ROOT", "1ST", "2ND", "3RD"], 0),
         ParamDesc::continuous("spread", "SPREAD", 0.0, 1.0, Linear, U::Percent, 0.0),
         ParamDesc::continuous("strum", "STRUM", 0.0, 80.0, Linear, U::Seconds, 0.0),
     ],
-    pages: &[page("CHORD", &[0, 1, 2, 3]), page("PLAY", &[4])],
+    pages: &[page("CHORD", &[0, 1, 2, 3])],
     action: None,
     presets: &[],
     telemetry: &["root_degree", "n", "degree[8]", "name"],
@@ -163,10 +156,8 @@ static DELAY: ModuleDesc = ModuleDesc {
         ParamDesc::bipolar("fine", "FINE", 0.5, Linear, U::Percent),
         ParamDesc::continuous("feedback", "FEEDBK", 0.0, 0.95, Linear, U::Percent, 0.4),
         ParamDesc::continuous("mix", "MIX", 0.0, 1.0, Linear, U::Percent, 0.3),
-        ParamDesc::bipolar("tone", "TONE", 1.0, Linear, U::None),
-        ParamDesc::bipolar("spread", "SPREAD", 1.0, Linear, U::None),
     ],
-    pages: &[page("ECHO", &[0, 1, 2, 3]), page("COLOUR", &[4, 5])],
+    pages: &[page("ECHO", &[0, 1, 2, 3])],
     action: action("FREEZE"),
     presets: &[],
     telemetry: &["time_ms", "feedback", "in_level", "taps[32]"],
@@ -185,14 +176,8 @@ static LFO: ModuleDesc = ModuleDesc {
         ParamDesc::stepped("shape", "SHAPE", &["SIN", "TRI", "SAW", "SQR", "RND"], 0),
         ParamDesc::bipolar("skew", "SKEW", 1.0, Linear, U::None),
         ParamDesc::cyclic("phase", "PHASE", 360.0, U::None),
-        ParamDesc::stepped(
-            "sync",
-            "SYNC",
-            &["FREE", "4 BAR", "2 BAR", "1 BAR", "1/2", "1/4", "1/8"],
-            0,
-        ),
     ],
-    pages: &[page("WAVE", &[0, 1, 2, 3]), page("SYNC", &[4])],
+    pages: &[page("WAVE", &[0, 1, 2, 3])],
     action: action("RETRIG"),
     presets: &[],
     telemetry: &["value", "phase"],
@@ -213,12 +198,8 @@ static TOMBOLA: ModuleDesc = ModuleDesc {
             &["1", "2", "3", "4", "5", "6", "7", "8"],
             2,
         ),
-        ParamDesc::cyclic("gravdir", "GRAVDIR", 360.0, U::None),
-        ParamDesc::continuous("gate", "GATE", 0.03, 1.0, Exp, U::Seconds, 0.12),
-        ParamDesc::stepped("quant", "QUANT", &["OFF", "1/16", "1/8", "1/4"], 0),
-        ParamDesc::stepped("hold", "HOLD", &["OFF", "ON"], 0),
     ],
-    pages: &[page("DRUM", &[0, 1, 2, 3]), page("PHYS", &[4, 5, 6, 7])],
+    pages: &[page("DRUM", &[0, 1, 2, 3])],
     action: action("SHAKE"),
     presets: &[],
     telemetry: &["angle", "hits", "last_wall", "ball[8].xy"],
@@ -233,14 +214,28 @@ fn all_eight_declarations_validate() {
 
 #[test]
 fn validator_rejects_the_obvious_mistakes() {
-    const ONE: &[PageDesc] = &[page("ARP", &[0, 1, 2, 3])];
-    const FAT: &[PageDesc] = &[page("A", &[0, 1, 2, 3, 4]), page("B", &[5, 6])];
+    const SHORT: &[PageDesc] = &[page("ARP", &[0, 1, 2])];
+    const FAT: &[PageDesc] = &[page("A", &[0, 1, 2, 3, 4])];
+    const TWO: &[PageDesc] = &[page("A", &[0, 1, 2]), page("B", &[3, 4])];
+    const FIVE: &[ParamDesc] = &[
+        ParamDesc::stepped("rate", "RATE", RATES, 1),
+        ParamDesc::stepped("pattern", "PATTERN", &["UP", "DOWN"], 0),
+        ParamDesc::continuous("gate", "GATE", 0.05, 1.0, Linear, U::Percent, 0.6),
+        ParamDesc::stepped("octs", "OCTS", &["1", "2", "3", "4"], 0),
+        ParamDesc::continuous("prob", "PROB", 0.0, 1.0, Linear, U::Percent, 1.0),
+    ];
+    // a param left off the page is unreachable
     let mut bad = ARP;
-    bad.pages = ONE; // params 4..6 unreachable
+    bad.pages = SHORT;
     assert!(bad.validate().unwrap_err().contains("no page"));
-    let mut bad = ARP;
-    bad.pages = FAT;
-    assert!(bad.validate().is_err());
+    // five params, or a second page, are refused in plain words
+    for pages in [TWO, FAT] {
+        let mut bad = ARP;
+        bad.params = FIVE;
+        bad.pages = pages;
+        let e = bad.validate().unwrap_err();
+        assert!(e.contains("one page of four") && e.contains("OP-1"), "{e}");
+    }
 }
 
 // ------------------------------------------------------------ chord → arp chain

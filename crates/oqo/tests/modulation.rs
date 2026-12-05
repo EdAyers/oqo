@@ -81,10 +81,10 @@ use oqo_mod_lfo::p as lp;
 
 #[test]
 fn a_synced_lfo_on_the_cutoff_wobbles_the_sound_at_the_clock_rate() {
-    // SYNC 1/8 (index 4): a cycle is half a beat. 120 BPM: 0.25 s = 4 Hz; 150 BPM: 5 Hz.
-    // (SYNC is stepped: its plain value is the index.)
+    // RATE on the 1/8 detent: a cycle is half a beat. 120 BPM: 0.25 s = 4 Hz; 150 BPM: 5 Hz.
+    // (RATE is in Hz: 4 Hz is the 1/8 at 120 BPM, 5 Hz the 1/8 at 150 BPM.)
     for (bpm, hz) in [(120.0, 4.0), (150.0, 5.0)] {
-        let x = render(4.0, 0.5, bpm, &[(lp::SYNC, 4.0)], 256);
+        let x = render(4.0, 0.5, bpm, &[(lp::RATE, hz)], 256);
         let (f, share) = wobble(&x);
         assert!(
             (f - hz).abs() < 0.15 && share > 0.5,
@@ -119,9 +119,9 @@ fn a_free_lfo_wobbles_at_its_rate_and_depth_zero_does_not_wobble() {
 
 #[test]
 fn the_wobble_does_not_depend_on_the_callback_size() {
-    let a = render(2.0, 0.5, 120.0, &[(lp::SYNC, 4.0)], 64);
-    let b = render(2.0, 0.5, 120.0, &[(lp::SYNC, 4.0)], 1000);
-    let c = render(2.0, 0.5, 120.0, &[(lp::SYNC, 4.0)], 61);
+    let a = render(2.0, 0.5, 120.0, &[(lp::RATE, 4.0)], 64);
+    let b = render(2.0, 0.5, 120.0, &[(lp::RATE, 4.0)], 1000);
+    let c = render(2.0, 0.5, 120.0, &[(lp::RATE, 4.0)], 61);
     let peak = stats(&a).peak;
     for (n, x) in [("1000", &b), ("61", &c)] {
         let worst = a
@@ -156,7 +156,7 @@ fn the_target_and_depth_are_host_params_so_set_mod_is_just_sugar() {
     }
     e.push_command(set(
         Slot::Modulator(0),
-        lp::SYNC,
+        lp::RATE,
         4.0,
         oqo_mod_lfo::DESC.params,
     ));
@@ -215,8 +215,8 @@ fn wobble_fixture_matches_generator() {
     );
 }
 
-/// The wobble bass built with the shortcut: hold 1 + touch CUTOFF, DEPTH +0.5, SYNC 1/8
-/// on the LFO's page, a held note. At 120 BPM a 1/8 note is 0.25 s, so the cutoff goes
+/// The wobble bass built with the shortcut: hold 1 + touch CUTOFF, DEPTH +0.5, RATE 4 Hz
+/// (the 1/8 detent) on the LFO's page, a held note. At 120 BPM a 1/8 note is 0.25 s, so the cutoff goes
 /// round 4 times a second; the brightness of the rendered audio must wobble at 4 Hz.
 #[test]
 fn the_shortcut_built_wobble_bass_wobbles_at_the_lfo_rate() {

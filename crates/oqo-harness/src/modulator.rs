@@ -268,7 +268,7 @@ pub fn params(entry: &'static ModuleEntry) -> Check {
     let d = entry.desc;
     let ctxs = contexts(d);
     // contexts that change one stepped param keep the others at default: a param that
-    // only matters in some mode (RATE while SYNC is FREE) is alive in that context
+    // only matters in some mode is alive in that context
     let mut dead = Vec::new();
     for (i, p) in d.params.iter().enumerate() {
         let mut alive = false;

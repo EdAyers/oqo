@@ -79,8 +79,6 @@ fn every_param_audibly_changes_the_sound() {
     let at = |i: usize, v: f32| render(&[(i, v)], 0.6);
     // cutoff: brighter
     assert!(brightness(&at(p::CUTOFF, 6000.0)) > 2.0 * brightness(&at(p::CUTOFF, 150.0)));
-    // drive: denser
-    assert!(brightness(&at(p::DRIVE, 25.0)) > 1.15 * brightness(&at(p::DRIVE, 1.0)));
     // env amount: the filter opens on the attack, so a higher amount is brighter early
     let early = |v: f32| brightness(&at(p::ENV, v)[0..2400]);
     assert!(
@@ -104,29 +102,6 @@ fn every_param_audibly_changes_the_sound() {
         w.iter().map(|a| (a - m).abs()).sum::<f32>() / w.len() as f32 / m
     };
     assert!(beat(7.0) > beat(0.0) + 0.02, "{} {}", beat(7.0), beat(0.0));
-    // vibrato: the autocorrelation period wanders
-    let wander = |v: f32| {
-        let x = render(&[(p::VIBRATO, v), (p::DETUNE, 0.0), (p::RES, 0.5)], 1.2);
-        let lags: Vec<usize> = (4800..x.len() - 2400)
-            .step_by(1200)
-            .map(|st| {
-                let w = &x[st..st + 1600];
-                (240..320)
-                    .max_by(|&a, &b| {
-                        let ac = |l: usize| (0..1200).map(|i| w[i] * w[i + l]).sum::<f32>();
-                        ac(a).total_cmp(&ac(b))
-                    })
-                    .unwrap()
-            })
-            .collect();
-        lags.iter().max().unwrap() - lags.iter().min().unwrap()
-    };
-    assert!(
-        wander(90.0) >= wander(0.0) + 8,
-        "{} {}",
-        wander(90.0),
-        wander(0.0)
-    );
 }
 
 #[test]

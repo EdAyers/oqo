@@ -22,7 +22,7 @@ struct Held {
     chroma: i8,
     velocity: f32,
     mods: Mods,
-    /// The shape (size, sus, inv, voicing) the sounding notes were built from.
+    /// The shape (type, inv, voicing) the sounding notes were built from.
     shape: u32,
     /// Child slot (the id's low nibble) -> degree it plays.
     deg: [i16; SLOTS],
@@ -111,20 +111,17 @@ pub fn stack(
 }
 
 fn shape_key(params: &ParamBlock) -> u32 {
-    (params.index(p::SIZE) as u32)
-        | (params.index(p::SUS) as u32) << 8
+    (params.index(p::TYPE) as u32)
         | (params.index(p::INV) as u32) << 16
         | (params.index(p::VOICING) as u32) << 24
 }
 
 fn shape_stack(params: &ParamBlock, mods: Mods, octave: i16) -> ([i16; MAX_NOTES], usize) {
-    let sus = if mods.has(Mods::OPT) {
-        2
-    } else {
-        params.index(p::SUS)
-    };
+    let (size, sus) =
+        crate::desc::TYPE_SHAPE[params.index(p::TYPE).min(crate::desc::TYPES.len() - 1)];
+    let sus = if mods.has(Mods::OPT) { 2 } else { sus };
     stack(
-        params.index(p::SIZE),
+        size,
         sus,
         params.index(p::INV),
         params.index(p::VOICING),
@@ -402,7 +399,7 @@ mod tests {
 
     fn run(
         seq: &mut ChordSeq,
-        params: &[f32; 5],
+        params: &[f32; 4],
         pos: u64,
         frames: usize,
         notes: &[NoteEvent],
@@ -463,7 +460,7 @@ mod tests {
     #[test]
     fn a_key_becomes_a_triad_and_its_release_ends_every_note() {
         let mut c = ChordSeq::new(48_000.0);
-        let p = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let p = [1.0, 0.0, 0.0, 0.0];
         let a = run(&mut c, &p, 0, 64, &[on(5, 10)]);
         let degs: Vec<i16> = a
             .iter()
@@ -494,7 +491,7 @@ mod tests {
     fn a_strum_spans_blocks_and_a_short_key_never_starts_the_late_notes() {
         let mut c = ChordSeq::new(48_000.0);
         // STRUM 0.02 s over three notes = 480 frames between notes
-        let p = [1.0, 0.0, 0.0, 0.0, 0.02];
+        let p = [1.0, 0.0, 0.0, 0.02];
         let mut ons = run(&mut c, &p, 0, 64, &[on(1, 0)]);
         for b in 1..20u64 {
             ons.extend(run(&mut c, &p, b * 64, 64, &[]));
@@ -525,7 +522,7 @@ mod tests {
     #[test]
     fn ctrl_and_opt_override_for_one_note() {
         let mut c = ChordSeq::new(48_000.0);
-        let p = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let p = [1.0, 0.0, 0.0, 0.0];
         let mut e = on(1, 0);
         if let NoteMsg::On { mods, .. } = &mut e.msg {
             *mods = Mods(Mods::CTRL | Mods::OPT);
@@ -566,15 +563,14 @@ mod tests {
     fn sweeping_a_param_while_held_revoices_without_stuck_notes() {
         let mut snd = std::collections::BTreeMap::new();
         let mut c = ChordSeq::new(48_000.0);
-        let mut p = [1.0, 0.0, 0.0, 0.0, 0.0];
+        let mut p = [1.0, 0.0, 0.0, 0.0];
         let mut pos = 0;
         apply(&mut snd, &run(&mut c, &p, pos, 64, &[on(5, 0)]));
         // (param index, values to sweep through)
-        let sweeps: [(usize, &[f32]); 4] = [
-            (0, &[0.0, 2.0, 3.0, 1.0]),
-            (1, &[1.0, 2.0, 0.0]),
-            (2, &[1.0, 2.0, 3.0, 0.0]),
-            (3, &[1.0, 2.0, 0.0]),
+        let sweeps: [(usize, &[f32]); 3] = [
+            (0, &[0.0, 5.0, 2.0, 3.0, 4.0, 1.0]),
+            (1, &[1.0, 2.0, 3.0, 0.0]),
+            (2, &[1.0, 2.0, 0.0]),
         ];
         for (k, vals) in sweeps {
             for &v in vals {
@@ -583,14 +579,8 @@ mod tests {
                 let before = sounding(&snd);
                 let evs = run(&mut c, &p, pos, 64, &[]);
                 apply(&mut snd, &evs);
-                let (d, n) = stack(
-                    p[0] as usize,
-                    p[1] as usize,
-                    p[2] as usize,
-                    p[3] as usize,
-                    false,
-                    7,
-                );
+                let (size, sus) = crate::desc::TYPE_SHAPE[p[0] as usize];
+                let (d, n) = stack(size, sus, p[1] as usize, p[2] as usize, false, 7);
                 let mut want: Vec<i16> = d[..n].iter().map(|x| x + 3).collect();
                 want.sort_unstable();
                 assert_eq!(sounding(&snd), want, "param {k} = {v}");
@@ -613,11 +603,11 @@ mod tests {
     #[test]
     fn joining_notes_skip_the_strum_and_a_waiting_strum_note_can_leave() {
         let mut c = ChordSeq::new(48_000.0);
-        let mut p = [1.0, 0.0, 0.0, 0.0, 0.1];
+        let mut p = [1.0, 0.0, 0.0, 0.1];
         let mut snd = std::collections::BTreeMap::new();
         apply(&mut snd, &run(&mut c, &p, 0, 64, &[on(1, 0)]));
         assert_eq!(snd.len(), 1, "only the first note so far");
-        p[0] = 3.0; // 9th while the strum is still waiting
+        p[0] = 5.0; // 9th while the strum is still waiting
         let evs = run(&mut c, &p, 64, 64, &[]);
         assert!(
             evs.iter().all(|(t, _)| *t == 64),

@@ -36,7 +36,5 @@ pub mod p {
     pub const CUTOFF: usize = 0;
     pub const RES: usize = 1;
     pub const ENV: usize = 2;
-    pub const DRIVE: usize = 3;
-    pub const DETUNE: usize = 4;
-    pub const VIBRATO: usize = 5;
+    pub const DETUNE: usize = 3;
 }
