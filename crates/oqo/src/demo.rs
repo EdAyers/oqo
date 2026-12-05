@@ -62,6 +62,14 @@ impl Builder {
         }));
     }
 
+    /// The trackpad click, down at `ms` and up `hold_ms` later.
+    pub fn click(&mut self, ms: f64, hold_ms: f64) {
+        for (t, down) in [(ms, true), (ms + hold_ms, false)] {
+            self.evs
+                .push(InputEvent::Click(oqo_io::ClickEvent { t: ns(t), down }));
+        }
+    }
+
     pub fn tap(&mut self, ms: f64, key: Key, hold_ms: f64) {
         self.key(ms, key, true);
         self.key(ms + hold_ms, key, false);
@@ -201,7 +209,7 @@ pub fn seq_events() -> Vec<InputEvent> {
     b.tap(3000.0, Key::Digit2, 30.0);
     b.drag(3200.0, 300.0, &[(2, 0.1, 0.1)], &[(2, 0.1, 0.3)]); // RATE -> 1/8
     b.key(3600.0, Key::Z, true);
-    b.tap(4000.0, Key::Space, 60.0); // LATCH on
+    b.click(4000.0, 60.0); // LATCH on
     b.key(5600.0, Key::Z, false); // latched: the arp keeps going
     // 4 = ENV (shift+4 would show SETTINGS), then 0 = SONG
     b.tap(6450.0, Key::Digit4, 30.0);
@@ -209,7 +217,7 @@ pub fn seq_events() -> Vec<InputEvent> {
     b.drag(6900.0, 300.0, &[(3, 0.1, 0.1)], &[(3, 0.1, 0.5)]); // TEMPO -> ~140
     // back to the ARP page: unlatch
     b.tap(7300.0, Key::Digit2, 30.0);
-    b.tap(7500.0, Key::Space, 60.0);
+    b.click(7500.0, 60.0);
     // a ctrl-modified key: a 7th chord on top of whatever the strips say
     b.key(8000.0, Key::LeftControl, true);
     b.key(8050.0, Key::X, true);

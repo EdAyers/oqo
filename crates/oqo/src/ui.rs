@@ -18,7 +18,7 @@ use oqo_module::{Canvas, Kind, ParamDesc, ParamKind, Slot, Unit, View, ViewCtx};
 
 /// The hint line (must fit the window: 92 cells).
 pub const FOOTER: &str =
-    "1-0 page (again: pick module)  shift: 4 settings 7-9 routing  hold 7-9+strip: modulate";
+    "1-0 page (2x: pick)  shift 4/7-9: settings/routing  7-9+strip: mod  click (space): action";
 
 pub const STAGE: (usize, usize, usize, usize) = (2, 4, 92, 9);
 const PX: usize = 2;
@@ -728,7 +728,7 @@ fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
         cells,
         PX + PW - 40,
         top,
-        &format!("{mode}  ` swaps  space: dice  lift: pick"),
+        &format!("{mode}  ` swaps  click: dice (space too)  lift: pick"),
         0.4,
     );
     let live = effective_of_target(s, snap, m);

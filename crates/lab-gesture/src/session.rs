@@ -75,6 +75,7 @@ impl Session {
     pub fn feed(&mut self, ev: &InputEvent, out: &mut Vec<AudioMsg>) {
         self.last_t = ev.t();
         match ev {
+            InputEvent::Click(_) => {}
             InputEvent::Key(k) => {
                 if k.key.is_reserved() {
                     return; // Caps Lock / F13 belong to Ed's text-completion remap

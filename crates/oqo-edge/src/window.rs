@@ -8,12 +8,12 @@ use crate::keys::key_from_winit;
 use crate::{clock, haptic};
 use oqo_gfx::Renderer;
 use oqo_gfx::scene::Scene;
-use oqo_io::{InputEvent, Key, KeyEvent};
+use oqo_io::{ClickEvent, InputEvent, Key, KeyEvent};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
 use winit::keyboard::PhysicalKey;
 use winit::platform::macos::WindowExtMacOS;
@@ -48,6 +48,7 @@ pub struct WindowConfig {
 
 enum UserEvent {
     Key(Key, bool),
+    Click(bool),
 }
 
 /// Pushes synthetic keys through the real window-event path (self-test).
@@ -57,6 +58,11 @@ pub struct Injector(EventLoopProxy<UserEvent>);
 impl Injector {
     pub fn key(&self, key: Key, down: bool) {
         let _ = self.0.send_event(UserEvent::Key(key, down));
+    }
+
+    /// A synthetic trackpad click through the same path as the real button.
+    pub fn click(&self, down: bool) {
+        let _ = self.0.send_event(UserEvent::Click(down));
     }
 }
 
@@ -107,6 +113,7 @@ impl Window {
             start: Instant::now(),
             last_frame: Instant::now(),
             held: Vec::new(),
+            click_down: false,
             focused: true,
             captured: false,
             last_tick: Instant::now(),
@@ -138,6 +145,8 @@ struct App<'a> {
     start: Instant,
     last_frame: Instant,
     held: Vec<Key>,
+    /// The click is down (we sent the press; the release must follow whatever happens).
+    click_down: bool,
     focused: bool,
     captured: bool,
     last_tick: Instant,
@@ -158,6 +167,31 @@ impl App<'_> {
         let _ = self.tx.send(InputEvent::Key(KeyEvent { t, key, down }));
     }
 
+    /// The trackpad click, only while oqo owns the trackpad (cursor decoupled): otherwise it
+    /// is an ordinary click for the system. A release is always passed on after a press.
+    fn send_click(&mut self, down: bool) {
+        if down == self.click_down || (down && !self.captured) {
+            return;
+        }
+        self.click_down = down;
+        let t = clock::now();
+        let _ = self.tx.send(InputEvent::Click(ClickEvent { t, down }));
+    }
+
+    /// Put the (frozen) cursor inside the window. With the cursor decoupled it stays where it
+    /// was; if that was over another window, a click would activate that window and send oqo
+    /// to the background.
+    fn park_cursor(&self) {
+        let Some(g) = &self.gfx else { return };
+        let (Ok(pos), sz) = (g.window.inner_position(), g.window.inner_size()) else {
+            return;
+        };
+        let k = g.window.scale_factor();
+        let cx = (pos.x as f64 + sz.width as f64 / 2.0) / k;
+        let cy = (pos.y as f64 + sz.height as f64 / 2.0) / k;
+        cursor::warp(cx, cy);
+    }
+
     /// Cursor follows `wants_capture && focused`.
     fn sync_capture(&mut self) {
         let want = self.frontend.wants_capture() && self.focused;
@@ -165,6 +199,11 @@ impl App<'_> {
             return;
         }
         self.captured = want;
+        if want {
+            self.park_cursor();
+        } else if self.click_down {
+            self.send_click(false);
+        }
         if let Some(g) = &self.gfx {
             g.window.set_cursor_visible(!want);
         }
@@ -256,8 +295,10 @@ impl ApplicationHandler<UserEvent> for App<'_> {
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
-        let UserEvent::Key(k, down) = ev;
-        self.send_key(k, down);
+        match ev {
+            UserEvent::Key(k, down) => self.send_key(k, down),
+            UserEvent::Click(down) => self.send_click(down),
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, ev: WindowEvent) {
@@ -270,6 +311,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     for k in std::mem::take(&mut self.held) {
                         self.send_key(k, false);
                     }
+                    self.send_click(false);
                 }
                 self.sync_capture();
                 if let Some(k) = self.kiosk.as_mut() {
@@ -291,6 +333,11 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 let key = key_from_winit(event.physical_key);
                 self.send_key(key, event.state == ElementState::Pressed);
             }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } => self.send_click(state == ElementState::Pressed),
             WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }

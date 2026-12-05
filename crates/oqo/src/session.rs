@@ -58,6 +58,28 @@ pub const DEFAULT_SCALE: Scale = Scale {
 
 /// Strips per page (contract: N = 4).
 pub const STRIPS: usize = 4;
+/// A trackpad press pushes the finger: values read the finger where it was this long before the
+/// click arrived (the button's mechanics move it just before the event), ...
+pub const CLICK_LOOKBACK_MS: u64 = 80;
+/// ... and until this long after the release, ...
+pub const CLICK_HOLD_MS: u64 = 80;
+/// ... unless it moves further than this (normalised pad height): then it is a real move.
+pub const CLICK_BREAK: f32 = 0.08;
+
+/// What pressed the held action.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ClickSrc {
+    Trackpad,
+    Space,
+}
+
+/// Fingers pinned while a click is down.
+#[derive(Clone)]
+struct ClickHold {
+    anchors: Vec<(u32, f32)>,
+    /// When the click came up (`None` while held).
+    until: Option<Nanos>,
+}
 /// Value change per pad-height of finger travel, for the relative strips.
 pub const REL_GAIN: f32 = 1.4;
 /// Absolute strips ignore the pad's dead margins: y in `LO..HI` spans the range.
@@ -420,8 +442,13 @@ pub struct Session {
     pub sample_rate: f32,
     /// Tap-tempo: recent tap times.
     taps: Vec<Nanos>,
-    /// Where the held click (Space) went, so its release goes there too.
-    click: Option<Slot>,
+    /// Where the held click (trackpad click, or Space as its alias) went, and which of the two
+    /// pressed it, so the release goes there too and the other one cannot double-press.
+    click: Option<(Slot, ClickSrc)>,
+    /// A click is anchoring the fingers on the strips so the press cannot move a value.
+    hold: Option<ClickHold>,
+    /// Recent raw `(id, t, y)` of the contacts (for the click's look-back).
+    y_hist: Vec<(u32, Nanos, f32)>,
     /// Does the trackpad belong to oqo (Esc toggles)?
     pub captured: bool,
     /// cmd-q seen.
@@ -505,6 +532,8 @@ impl Session {
             seq_norm,
             taps: Vec::new(),
             click: None,
+            hold: None,
+            y_hist: Vec::new(),
             norm,
             host_norm,
             captured: true,
@@ -691,6 +720,7 @@ impl Session {
         match ev {
             InputEvent::Key(k) => self.key(k.key, k.down, out),
             InputEvent::Touch(f) => self.touch(f, out),
+            InputEvent::Click(c) => self.click_event(c.down, out),
         }
     }
 
@@ -726,15 +756,8 @@ impl Session {
         }
         self.n_keys += 1;
         if !down {
-            if key == Key::Space
-                && let Some(slot) = self.click.take()
-            {
-                out.push(Command::Action {
-                    track: 0,
-                    slot,
-                    phase: ActionPhase::Release,
-                    at: None,
-                });
+            if key == Key::Space {
+                self.action_up(ClickSrc::Space, out);
             }
             if let Some(n) = digit(key) {
                 self.number_up(n);
@@ -789,7 +812,7 @@ impl Session {
                 };
             }
             k if !self.cmd_held() && digit(k).is_some() => self.number_down(digit(k).unwrap_or(0)),
-            Key::Space if self.picker.is_some() => self.pick_random(out),
+            Key::Space => self.action_down(ClickSrc::Space, out),
             Key::Grave => {
                 self.picker_mode = match self.picker_mode {
                     PickerMode::Map => PickerMode::List,
@@ -802,27 +825,118 @@ impl Session {
                     }
                 }
             }
-            Key::Space => {
-                let slot = match self.pages[self.page].slot {
-                    s @ (Slot::Sequencer(_) | Slot::Modulator(_))
-                        if !is_blank(&self.pages[self.page]) =>
-                    {
-                        s
-                    }
-                    _ => Slot::Instrument,
-                };
-                self.click = Some(slot);
-                out.push(Command::Action {
-                    track: 0,
-                    slot,
-                    phase: ActionPhase::Press,
-                    at: None,
-                });
-            }
             Key::Tab => self.tap(out),
             Key::Backspace => self.reset_page(out),
             _ if self.cmd_held() => {}
             _ => self.note_on(key, out),
+        }
+    }
+
+    /// The trackpad click: the current page's module action (the picker: a random target),
+    /// exactly what Space does. Ignored while the trackpad is not ours (a click then belongs
+    /// to the system; the edge does not send it either). A release always goes through.
+    fn click_event(&mut self, down: bool, out: &mut Vec<Command>) {
+        if down {
+            if self.captured {
+                self.action_down(ClickSrc::Trackpad, out);
+            }
+        } else {
+            self.action_up(ClickSrc::Trackpad, out);
+        }
+    }
+
+    fn action_down(&mut self, src: ClickSrc, out: &mut Vec<Command>) {
+        if self.click.is_some() {
+            return; // already held by the other one
+        }
+        if src == ClickSrc::Trackpad {
+            self.anchor_fingers();
+        }
+        if self.picker.is_some() {
+            self.pick_random(out);
+            return;
+        }
+        let slot = match self.pages[self.page].slot {
+            s @ (Slot::Sequencer(_) | Slot::Modulator(_)) if !is_blank(&self.pages[self.page]) => s,
+            _ => Slot::Instrument,
+        };
+        self.click = Some((slot, src));
+        out.push(Command::Action {
+            track: 0,
+            slot,
+            phase: ActionPhase::Press,
+            at: None,
+        });
+    }
+
+    fn action_up(&mut self, src: ClickSrc, out: &mut Vec<Command>) {
+        if src == ClickSrc::Trackpad
+            && let Some(h) = self.hold.as_mut()
+        {
+            h.until = Some(self.last_t);
+        }
+        if let Some((slot, by)) = self.click
+            && by == src
+        {
+            self.click = None;
+            out.push(Command::Action {
+                track: 0,
+                slot,
+                phase: ActionPhase::Release,
+                at: None,
+            });
+        }
+    }
+
+    /// A press under a finger pushes it: pin every finger now on the pad to where it was
+    /// `CLICK_LOOKBACK_MS` ago, until the click is up (plus `CLICK_HOLD_MS`) or the finger
+    /// travels more than `CLICK_BREAK` (a real move). Pure in the log's times.
+    fn anchor_fingers(&mut self) {
+        let t = self.last_t;
+        let from = t.0.saturating_sub(CLICK_LOOKBACK_MS * 1_000_000);
+        let anchors = self
+            .touches
+            .iter()
+            .map(|f| {
+                let y = self
+                    .y_hist
+                    .iter()
+                    .rev()
+                    .find(|(id, ht, _)| *id == f.id && ht.0 <= from)
+                    .or_else(|| self.y_hist.iter().find(|(id, _, _)| *id == f.id))
+                    .map_or(f.y, |h| h.2);
+                (f.id, y)
+            })
+            .collect();
+        self.hold = Some(ClickHold {
+            anchors,
+            until: None,
+        });
+    }
+
+    /// Applies the click hold to this frame's contacts and keeps the look-back history.
+    fn hold_fingers(&mut self, t: Nanos, live: &mut [Touch]) {
+        for f in live.iter() {
+            self.y_hist.push((f.id, t, f.y));
+        }
+        let keep = t.0.saturating_sub(2 * CLICK_LOOKBACK_MS * 1_000_000);
+        self.y_hist.retain(|(_, ht, _)| ht.0 >= keep);
+        let Some(h) = self.hold.as_mut() else { return };
+        if let Some(u) = h.until
+            && t.0 > u.0 + CLICK_HOLD_MS * 1_000_000
+        {
+            self.hold = None;
+            return;
+        }
+        for f in live.iter_mut() {
+            if let Some(i) = h.anchors.iter().position(|a| a.0 == f.id) {
+                let ay = h.anchors[i].1;
+                if (f.y - ay).abs() > CLICK_BREAK {
+                    h.anchors.swap_remove(i); // a real move: the finger is free again
+                } else {
+                    f.y = ay;
+                }
+            }
         }
     }
 
@@ -987,12 +1101,13 @@ impl Session {
 
     fn touch(&mut self, f: &TouchFrame, out: &mut Vec<Command>) {
         self.n_touch_frames += 1;
-        let live: Vec<Touch> = f
+        let mut live: Vec<Touch> = f
             .touches
             .iter()
             .filter(|t| t.phase != TouchPhase::Ended)
             .copied()
             .collect();
+        self.hold_fingers(f.t, &mut live);
         (self.touches, self.ignored) = self.palm.filter(&live, f.t, self.last_note_key);
         self.strip_active = [false; STRIPS];
         if !self.captured {
@@ -2067,6 +2182,131 @@ mod tests {
             })
             .collect();
         assert_eq!(got, want);
+    }
+
+    fn click_ev(ms: u64, down: bool) -> InputEvent {
+        InputEvent::Click(oqo_io::ClickEvent {
+            t: Nanos(ms * 1_000_000),
+            down,
+        })
+    }
+
+    fn actions(out: &[Command]) -> Vec<(Slot, ActionPhase)> {
+        out.iter()
+            .filter_map(|c| match c {
+                Command::Action { slot, phase, .. } => Some((*slot, *phase)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn on_arp_page() -> Session {
+        let mut s = seq_session();
+        let mut o = Vec::new();
+        for _ in 0..3 {
+            s.feed(&key_ev(1, Key::Right, true), &mut o);
+            s.feed(&key_ev(2, Key::Right, false), &mut o);
+        }
+        s
+    }
+
+    #[test]
+    fn trackpad_click_is_the_same_action_as_space() {
+        let mut a = on_arp_page();
+        let mut b = on_arp_page();
+        let (mut oa, mut ob) = (Vec::new(), Vec::new());
+        a.feed(&click_ev(10, true), &mut oa);
+        a.feed(&click_ev(20, false), &mut oa);
+        b.feed(&key_ev(10, Key::Space, true), &mut ob);
+        b.feed(&key_ev(20, Key::Space, false), &mut ob);
+        assert_eq!(actions(&oa), actions(&ob));
+        assert_eq!(
+            actions(&oa),
+            [
+                (Slot::Sequencer(1), ActionPhase::Press),
+                (Slot::Sequencer(1), ActionPhase::Release)
+            ]
+        );
+    }
+
+    #[test]
+    fn click_and_space_do_not_double_press_or_release_each_other() {
+        let mut s = on_arp_page();
+        let mut o = Vec::new();
+        s.feed(&click_ev(10, true), &mut o);
+        s.feed(&key_ev(12, Key::Space, true), &mut o);
+        s.feed(&key_ev(14, Key::Space, false), &mut o);
+        assert_eq!(actions(&o).len(), 1, "one press, no release yet");
+        s.feed(&click_ev(20, false), &mut o);
+        assert_eq!(actions(&o).len(), 2);
+    }
+
+    #[test]
+    fn click_while_the_trackpad_is_not_ours_does_nothing_but_release_still_does() {
+        let mut s = on_arp_page();
+        let mut o = Vec::new();
+        s.feed(&click_ev(10, true), &mut o);
+        s.feed(&key_ev(11, Key::Escape, true), &mut o);
+        s.feed(&key_ev(12, Key::Escape, false), &mut o);
+        assert!(!s.captured);
+        s.feed(&click_ev(20, false), &mut o);
+        assert_eq!(actions(&o).len(), 2, "a held click is never left hanging");
+        o.clear();
+        s.feed(&click_ev(30, true), &mut o);
+        assert!(actions(&o).is_empty());
+    }
+
+    /// The finger's y as the strip sees it, with a press that pushes it by `push`.
+    fn strip_values_around_a_click(push: f32, travel_after: f32) -> Vec<f32> {
+        let mut s = Session::new(&DESC);
+        let mut o = Vec::new();
+        s.feed(&frame(0, 0.1, 0.5, TouchPhase::Began), &mut o);
+        // steady at 0.5 for 200 ms
+        for ms in (8..=200).step_by(8) {
+            s.feed(&frame(ms, 0.1, 0.5, TouchPhase::Touching), &mut o);
+        }
+        // the button's mechanics push the finger over the 40 ms before the click event
+        for ms in (208..=248).step_by(8) {
+            s.feed(&frame(ms, 0.1, 0.5 + push, TouchPhase::Touching), &mut o);
+        }
+        o.clear();
+        s.feed(&click_ev(250, true), &mut o);
+        for ms in (256..=400).step_by(8) {
+            s.feed(&frame(ms, 0.1, 0.5 + push, TouchPhase::Touching), &mut o);
+        }
+        s.feed(&click_ev(400, false), &mut o);
+        for ms in (408..=560).step_by(8) {
+            let y = 0.5 + push + travel_after * (ms - 408) as f32 / 152.0;
+            s.feed(&frame(ms, 0.1, y, TouchPhase::Touching), &mut o);
+        }
+        o.iter()
+            .filter_map(|c| match c {
+                Command::SetParam { norm, .. } => Some(*norm),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_click_does_not_move_a_strip_the_finger_is_on() {
+        let v = strip_values_around_a_click(0.05, 0.0);
+        // pushed 0.05 up the pad before the click: pinned back to where it was 80 ms before
+        // (the first command is the revert), then not a single further change
+        assert!(v.len() <= 1, "{v:?}");
+        // without the click handling that push would have moved it by 0.05/(Y_HI-Y_LO)
+        let mut s = Session::new(&DESC);
+        let mut o = Vec::new();
+        s.feed(&frame(0, 0.1, 0.5, TouchPhase::Began), &mut o);
+        s.feed(&frame(8, 0.1, 0.55, TouchPhase::Touching), &mut o);
+        assert!(!o.is_empty(), "an unclicked push does move the value");
+    }
+
+    #[test]
+    fn a_real_move_after_a_click_breaks_the_hold() {
+        let v = strip_values_around_a_click(0.02, -0.3);
+        assert!(v.len() >= 2, "the finger is free again: {v:?}");
+        let last = *v.last().unwrap();
+        assert!(last == 0.0, "and it follows the finger to the end: {last}");
     }
 
     #[test]

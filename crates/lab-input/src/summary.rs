@@ -35,6 +35,7 @@ impl Live {
                     .copied()
                     .collect();
             }
+            InputEvent::Click(_) => {}
         }
     }
 }
@@ -113,6 +114,7 @@ impl Summary {
                 }
             }
             InputEvent::Touch(f) => self.touch(f),
+            InputEvent::Click(_) => {}
         }
     }
 

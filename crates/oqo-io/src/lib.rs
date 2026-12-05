@@ -63,6 +63,16 @@ pub struct KeyEvent {
     pub down: bool,
 }
 
+/// The trackpad's physical click (the button under the glass) going down or up. Always the
+/// primary button; other buttons and force-click stages are not events (a force click is a
+/// second, deeper stage of the same press: it is not told apart). Only sent while oqo owns the
+/// trackpad. Added after log v1: old logs simply have none, and still replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ClickEvent {
+    pub t: Nanos,
+    pub down: bool,
+}
+
 /// Physical key position (ANSI layout), independent of the keyboard language
 /// setting. Modifiers are keys like any other; held state is derived.
 #[rustfmt::skip]
@@ -118,6 +128,7 @@ impl Key {
 pub enum InputEvent {
     Touch(TouchFrame),
     Key(KeyEvent),
+    Click(ClickEvent),
 }
 
 impl InputEvent {
@@ -125,6 +136,7 @@ impl InputEvent {
         match self {
             InputEvent::Touch(f) => f.t,
             InputEvent::Key(k) => k.t,
+            InputEvent::Click(c) => c.t,
         }
     }
 }
@@ -249,6 +261,27 @@ mod tests {
             text,
             "{\"oqo_input_log\":1}\n{\"key\":{\"t\":1000,\"key\":\"A\",\"down\":true}}\n"
         );
+    }
+
+    #[test]
+    fn click_is_a_line_of_its_own_and_log_stays_v1() {
+        let ev = InputEvent::Click(ClickEvent {
+            t: Nanos(7),
+            down: true,
+        });
+        let mut w = LogWriter::new(Vec::new()).unwrap();
+        w.write(&ev).unwrap();
+        let text = String::from_utf8(w.into_inner()).unwrap();
+        assert_eq!(
+            text,
+            "{\"oqo_input_log\":1}\n{\"click\":{\"t\":7,\"down\":true}}\n"
+        );
+        let back: Vec<_> = read_log(text.as_bytes())
+            .unwrap()
+            .collect::<io::Result<_>>()
+            .unwrap();
+        assert_eq!(back, vec![ev]);
+        assert_eq!(back[0].t(), Nanos(7));
     }
 
     #[test]

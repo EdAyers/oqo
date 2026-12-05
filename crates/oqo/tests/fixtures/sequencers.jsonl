@@ -88,8 +88,8 @@
 {"touch":{"t":1003512000000,"touches":[{"id":2,"phase":"Ended","x":0.1,"y":0.3,"pressure":10.0,"size":0.3,"angle":1.5707964,"major":7.5,"minor":6.8}]}}
 {"touch":{"t":1003512000000,"touches":[]}}
 {"key":{"t":1003600000000,"key":"Z","down":true}}
-{"key":{"t":1004000000000,"key":"Space","down":true}}
-{"key":{"t":1004060000000,"key":"Space","down":false}}
+{"click":{"t":1004000000000,"down":true}}
+{"click":{"t":1004060000000,"down":false}}
 {"key":{"t":1005600000000,"key":"Z","down":false}}
 {"key":{"t":1006450000000,"key":"Digit4","down":true}}
 {"key":{"t":1006480000000,"key":"Digit4","down":false}}
@@ -138,8 +138,8 @@
 {"touch":{"t":1007212000000,"touches":[]}}
 {"key":{"t":1007300000000,"key":"Digit2","down":true}}
 {"key":{"t":1007330000000,"key":"Digit2","down":false}}
-{"key":{"t":1007500000000,"key":"Space","down":true}}
-{"key":{"t":1007560000000,"key":"Space","down":false}}
+{"click":{"t":1007500000000,"down":true}}
+{"click":{"t":1007560000000,"down":false}}
 {"key":{"t":1008000000000,"key":"LeftControl","down":true}}
 {"key":{"t":1008050000000,"key":"X","down":true}}
 {"key":{"t":1009250000000,"key":"X","down":false}}

@@ -5,6 +5,20 @@
 #[link(name = "CoreGraphics", kind = "framework")]
 unsafe extern "C" {
     fn CGAssociateMouseAndMouseCursorPosition(connected: u32) -> i32;
+    fn CGWarpMouseCursorPosition(p: CGPoint) -> i32;
+}
+
+#[repr(C)]
+struct CGPoint {
+    x: f64,
+    y: f64,
+}
+
+/// Move the cursor to a global position (points, origin top-left of the main display).
+/// Does not generate mouse events.
+pub fn warp(x: f64, y: f64) -> i32 {
+    // SAFETY: plain struct by value.
+    unsafe { CGWarpMouseCursorPosition(CGPoint { x, y }) }
 }
 
 /// Returns the CoreGraphics error code (0 = ok).
