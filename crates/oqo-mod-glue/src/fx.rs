@@ -68,6 +68,9 @@ impl Effect for Glue {
             io.r[i] = r * g;
             out_peak = out_peak.max((l * g).abs().max((r * g).abs()));
         }
+        if self.env < 1e-20 {
+            self.env = 0.0;
+        }
         tel.words[tel::REDUCTION] = gr_max;
         tel.words[tel::LEVEL] = 20.0 * self.env.max(1e-6).log10();
         tel.words[tel::OUT] = out_peak;

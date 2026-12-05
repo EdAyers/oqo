@@ -44,6 +44,7 @@ pub fn caption(file: &str) -> Option<&'static str> {
         .map(|s| s.1)
         .or_else(|| crate::seq::caption(stem))
         .or_else(|| crate::modulator::caption(stem))
+        .or_else(|| crate::effect::caption(stem))
 }
 
 /// (name, caption, notes (scale degrees), params all set to, seconds the notes are held (None = never released)).

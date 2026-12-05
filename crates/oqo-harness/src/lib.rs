@@ -9,6 +9,7 @@
 pub mod alloc;
 pub mod checks;
 pub mod dsp;
+pub mod effect;
 pub mod modulator;
 pub mod rig;
 pub mod seq;
@@ -208,6 +209,29 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
         rep.artifacts.extend(files);
         if let Some(dir) = &opt.out_dir
             && let Ok(Some(p)) = seq::demo_wav(entry, dir)
+        {
+            rep.artifacts.push(p);
+        }
+        return rep;
+    }
+    if matches!(desc.kind, Kind::Effect { .. }) {
+        rep.checks.push(guarded("output", || effect::output(entry)));
+        rep.checks.push(guarded("bypass", || effect::bypass(entry)));
+        rep.checks
+            .push(guarded("latency", || effect::latency(entry)));
+        rep.checks.push(guarded("params", || effect::params(entry)));
+        rep.checks.push(guarded("tail", || effect::tail(entry)));
+        rep.checks.push(guarded("chunks", || effect::chunks(entry)));
+        rep.checks
+            .push(guarded("determinism", || effect::determinism(entry)));
+        rep.checks
+            .push(guarded("realtime", || effect::realtime(entry)));
+        rep.checks.push(guarded("cpu", || effect::cpu(entry)));
+        let (c, files) = effect::view(entry, opt.out_dir.as_deref());
+        rep.checks.push(c);
+        rep.artifacts.extend(files);
+        if let Some(dir) = &opt.out_dir
+            && let Ok(Some(p)) = effect::demo_wav(entry, dir)
         {
             rep.artifacts.push(p);
         }

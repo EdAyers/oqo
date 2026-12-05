@@ -90,6 +90,12 @@ impl Effect for Drive {
                 pout = pout.max(y.abs());
             }
         }
+        // flush tiny filter state: a decaying tail must not end in denormals
+        for v in &mut self.lp {
+            if v.abs() < 1e-20 {
+                *v = 0.0;
+            }
+        }
         tel.words[tel::IN] = pin;
         tel.words[tel::OUT] = pout;
     }

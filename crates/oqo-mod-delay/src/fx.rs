@@ -115,6 +115,12 @@ impl Effect for Delay {
             pwet = pwet.max(echo[0].abs().max(echo[1].abs()) * m);
             self.env = self.env.max(wl.abs().max(wr.abs()));
         }
+        // flush tiny filter state: a decaying tail must not end in denormals
+        for v in self.lp.iter_mut().chain(self.hp.iter_mut()) {
+            if v.abs() < 1e-20 {
+                *v = 0.0;
+            }
+        }
         // tail bookkeeping (for `silent`): while input arrives the loop is full; after it
         // stops the loudest echo decays by the feedback once per trip of the longest delay
         // used since, and nothing is gone before one trip has played out
