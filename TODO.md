@@ -24,7 +24,7 @@ their track file and the lead copies them here on merge.
 - [x] Footer fits (test).
 - [x] M6: colour/space/glue slots, live click-free swaps (no audio-thread frees), `drive`/`delay`/`glue`, effect harness + template.
 - [x] Ed tried M6: no pops on swaps.
-- [ ] `=`/`-` swap is opaque (which slot changes is unshown): M7 picker must make the target slot obvious.
+- [x] `=`/`-` removed; the M7 picker names the slot.
 - [x] LFO RATE: 3/4 and 1/3-bar detents (capture narrowed to 8%).
 - [x] LFO: snap glides into the beat phase (60 ms) instead of jumping.
 - [ ] Reverb (space slot).
