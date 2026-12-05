@@ -97,7 +97,9 @@ fn settings_is_a_shift_layer_not_a_ring_page_and_shift_arrows_reach_it() {
     assert_eq!(
         s.pages.iter().map(|p| p.title).collect::<Vec<_>>(),
         // (the empty effect slots are blank pages at the end, outside the ring)
-        ["SOUND", "ENV", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"]
+        [
+            "SOUND", "ENV", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"
+        ]
     );
     assert_eq!(s.ring_len(), 2);
     // shift+→ jumps to the host pages from anywhere

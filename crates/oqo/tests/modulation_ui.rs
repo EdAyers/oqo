@@ -73,7 +73,9 @@ fn holding_a_number_and_touching_a_strip_aims_that_modulator_and_lands_on_routin
     // pages: ~2's pages exist after the play pages, and the screen is on its ROUTING
     assert_eq!(
         titles(&s),
-        ["SOUND", "ENV", "WAVE", "SONG", "SETTINGS", "ROUTING", "COLOUR", "SPACE", "GLUE"]
+        [
+            "SOUND", "ENV", "WAVE", "SONG", "SETTINGS", "ROUTING", "COLOUR", "SPACE", "GLUE"
+        ]
     );
     assert_eq!(is_routing(&s.pages[s.page]), Some(1));
     assert_eq!(s.pages[s.page].slot, Slot::Host);

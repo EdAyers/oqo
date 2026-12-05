@@ -1561,7 +1561,9 @@ mod tests {
         let titles = |s: &Session| s.pages.iter().map(|p| p.title).collect::<Vec<_>>();
         assert_eq!(
             titles(&s),
-            ["SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"]
+            [
+                "SOUND", "ENV", "CHORD", "ARP", "SONG", "SETTINGS", "COLOUR", "SPACE", "GLUE"
+            ]
         );
         // the ring skips SONG and SETTINGS
         assert_eq!(s.ring(), [0, 1, 2, 3]);
