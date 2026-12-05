@@ -32,9 +32,38 @@ use std::time::{Duration, Instant};
 #[global_allocator]
 static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 
-struct Args(Vec<String>);
+const USAGE: &str = "\
+usage: oqo [flags]                       windowed instrument (Esc grabs/releases the trackpad, cmd-q quits)
+       oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
+       oqo synth <out.jsonl> [--seq|--mod]
+       oqo palm <log.jsonl>...
+       oqo modules                       list the registered modules
+       oqo unlock                        re-couple the cursor (panic button)
+       oqo --help                        this text
+flags: --fullscreen  --secs N (quit by itself)  --vol 0.5  --buffer 64  --haptics  --no-touch  --no-log  --selftest
+       --module <id>  --shape <id>  --play <id>  --mod1/--mod2/--mod3 <id>  --no-mod
+       --colour <id>  --space <id>  --glue <id>  --palm auto|size|edge|keys|travel|off  --picker map|list
+(the header of crates/oqo/src/main.rs describes each flag)";
+
+/// The command line, consumed flag by flag; whatever is left over (or malformed) is an error.
+struct Args(Vec<String>, Vec<String>);
 
 impl Args {
+    /// Errors unless every argument was consumed (bar `positionals` plain ones) and every
+    /// option had a valid value: a mistyped flag must never start the app.
+    fn done(&self, positionals: usize) -> Result<(), String> {
+        if let Some(e) = self.1.first() {
+            return Err(e.clone());
+        }
+        if let Some(a) = self.0.iter().find(|a| a.starts_with('-')) {
+            return Err(format!("unknown flag {a}"));
+        }
+        match self.0.get(positionals) {
+            Some(a) => Err(format!("unexpected argument {a}")),
+            None => Ok(()),
+        }
+    }
+
     fn flag(&mut self, name: &str) -> bool {
         let n = self.0.len();
         self.0.retain(|a| a != name);
@@ -43,16 +72,28 @@ impl Args {
     fn opt<T: std::str::FromStr>(&mut self, name: &str) -> Option<T> {
         let i = self.0.iter().position(|a| a == name)?;
         self.0.remove(i);
-        if i < self.0.len() {
-            self.0.remove(i).parse().ok()
-        } else {
-            None
+        if i >= self.0.len() {
+            self.1.push(format!("{name} needs a value"));
+            return None;
         }
+        let v = self.0.remove(i);
+        let r = v.parse().ok();
+        if r.is_none() {
+            self.1.push(format!("bad value {v:?} for {name}"));
+        }
+        r
     }
 }
 
 fn main() {
-    let mut a = Args(std::env::args().skip(1).collect());
+    let mut a = Args(std::env::args().skip(1).collect(), Vec::new());
+    if a.0
+        .iter()
+        .any(|x| matches!(x.as_str(), "--help" | "-h" | "help"))
+    {
+        println!("{USAGE}");
+        return;
+    }
     let cmd = match a.0.first().map(String::as_str) {
         Some("replay" | "synth" | "unlock" | "play" | "modules" | "palm") => a.0.remove(0),
         _ => "play".to_string(),
@@ -61,22 +102,20 @@ fn main() {
         "replay" => cmd_replay(&mut a),
         "synth" => cmd_synth(&mut a),
         "palm" => cmd_palm(&mut a),
-        "modules" => {
+        "modules" => a.done(0).map(|()| {
             for e in oqo_modules::REGISTRY {
                 println!("{:<12} {}", e.desc.id, e.desc.name);
             }
-            Ok(())
-        }
-        "unlock" => {
+        }),
+        "unlock" => a.done(0).map(|()| {
             cursor::set_decoupled(false);
             println!("cursor re-associated with the trackpad");
-            Ok(())
-        }
+        }),
         _ => cmd_play(&mut a),
     };
     if let Err(e) = r {
-        eprintln!("error: {e}");
-        std::process::exit(1);
+        eprintln!("error: {e}\n\n{USAGE}");
+        std::process::exit(2);
     }
 }
 
@@ -86,6 +125,7 @@ fn cmd_synth(a: &mut Args) -> Result<(), String> {
     let out =
         a.0.first()
             .ok_or("usage: synth <out.jsonl> [--seq|--mod]")?;
+    a.done(1)?;
     let evs = if seq {
         demo::seq_events()
     } else if modu {
@@ -199,6 +239,7 @@ fn cmd_palm(a: &mut Args) -> Result<(), String> {
     if a.0.is_empty() {
         return Err("usage: palm <log.jsonl>...".into());
     }
+    a.done(usize::MAX)?;
     let logs: Vec<Vec<InputEvent>> = a
         .0
         .iter()
@@ -251,6 +292,7 @@ fn cmd_replay(a: &mut Args) -> Result<(), String> {
     let log =
         a.0.first()
             .ok_or("usage: replay <log.jsonl> [--wav f] [--png-dir d]")?;
+    a.done(1)?;
     let events = oqo::load_log(std::path::Path::new(log)).map_err(|e| e.to_string())?;
     let rp = replay::run_track(
         &events,
@@ -318,6 +360,7 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     let no_log = a.flag("--no-log");
     let selftest = a.flag("--selftest");
     let haptics = a.flag("--haptics");
+    a.done(0)?;
     if let Some(i) = oqo_edge::hal::default_output()
         && i.transport.is_some_and(|t| t.is_bluetooth())
     {
