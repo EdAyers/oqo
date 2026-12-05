@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0–M4 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + scale + chord → arp); Ed played M3/M4: good. Next: M5 modulation (target-assignment UX needs Ed).
+> **Status:** Phase 2 in progress. M0–M4 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + scale + chord → arp); Ed played M3/M4: good. Next: M5 modulation (`modulation` track; design agreed with Ed).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -144,8 +144,21 @@ change. To revisit after playing with it.
   conviction; revisit if missed).
 - Per-voice modulation is not built at first, but the contract must not rule
   it out (the host envelope is per-voice already).
-- Assigning a target without a pointer is the hard UX part: prototype it
-  (e.g. hold the modulator's key, touch the target strip on any page).
+- **Routing is host-owned (decided with Ed before M5).** A modulator module
+  keeps all 4 strips for its own musical params. The host adds a ROUTING page
+  as the shift layer of each modulator page (like SETTINGS on ENV): TARGET +
+  DEPTH (maybe polarity / retrigger). TARGET and DEPTH are host params, so
+  recordable and randomisable (target-hopping mid-loop is a feature). This
+  supersedes "depth not recordable" and the old MOD-page-of-depths. Why: the
+  OP-1 spends 3 of 4 LFO params on DEPTH / MODULE / PARAM and it's clunky.
+- **Two ways in, both write TARGET:** shortcut = hold 1/2/3 + touch any strip
+  (lands on that modulator's ROUTING page to set depth); picker = touching
+  TARGET opens a 2D map of the track (columns = modules in signal order,
+  rows = params), trackpad absolute over the map, lift to select, live
+  preview, a key for a random target (serendipity). Experiment: 2D map vs a
+  page-ordered one-strip list.
+- Targets: anything on the track (that's what the standard interface is for).
+  First patch: wobble bass (LFO → cutoff, record the LFO rate).
 
 ### Arrangement: looper (decided-ish)
 
