@@ -10,6 +10,24 @@
   fit the design from day one.
 - **Deliberately limited, OP-1/OP-Z spirit:** a simple mental model beats
   configurability. No Ableton/Bitwig-style setup.
+- **Two kinds of track with fixed roles** (notes tracks OP-Z style, tape
+  tracks OP-1 style): the right kind of split. Exact roles still open.
+- **One drum track**, not one per drum part. Samplers (vocal chops) and a
+  Dr. Rex loop chopper are probably drum-track engines rather than tracks.
+  **Drums are deliberately undesigned:** Ed wants lots of alts, fills and
+  variations derived quickly from one 4-bar pattern, which will shape what a
+  drum track records. Don't lock that in before designing it with Ed. Known
+  need: muting groups *within* the drum track (kick / snare / hats...) in
+  the mix.
+- **Sequencing of pitched material is deterministic.** Randomness is a
+  choice you make (pick a random arp pattern), and then it repeats exactly.
+  The exception is explicitly random tools (a tombola).
+- **F1–F8 select tracks** (F1 drums ... F8 tape), **number keys stay the
+  module pages of the current track.** F9 = mixer, with subpages of 4 tracks
+  for level, EQ etc. (designed later; 8 trackpad lanes is too fiddly).
+- **Unify OP-1 and OP-Z:** both direct audio and sequencing, in one model.
+- **Keep options open; find the design by playing.** Paper design only goes
+  so far: build thin, playable slices and let feel decide.
 
 ## The core question: where do we sit between OP-1 and OP-Z?
 
