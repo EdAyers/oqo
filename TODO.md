@@ -19,7 +19,8 @@ their track file and the lead copies them here on merge.
 - [ ] Trackpad click as the module action (Space is a stand-in).
 - [ ] Force-release a sequencer slot's sounding notes on swap (M6).
 - [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
-- [ ] Ed: try M5 (wobble bass, unplanned modulation, re-aim mid-performance, map vs list), see Try it in `plans/modulation.md`.
+- [x] Ed tried M5: works; keep the 2D map, drop the list variant.
+- [ ] `four-params`: one engine page of 4 params per module (saw loses OSC page, LFO loses PHASE page, chord fits STRUM in 4); LFO RATE+SYNC become one param.
 - [ ] Footer hint line truncated at 1280 wide ("space cl…").
 - [ ] M6: effect slots + click-free swaps.
 - [ ] M7: module picker.

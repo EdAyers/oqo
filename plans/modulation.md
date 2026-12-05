@@ -1,6 +1,6 @@
 # Modulation (Phase 2, M5)
 
-> **Status:** built, waiting on Ed's Try it (below). **Branch:** modulation
+> **Status:** done, Ed played it.
 
 ## Goal
 Modulators (a module kind producing a control signal) with host-owned
@@ -185,4 +185,7 @@ Nothing in flight. If Ed picks the list picker over the map (or wants only one),
 ~80 lines in `session.rs` (`picker_move`) and `ui.rs` (`picker_overlay`) to delete.
 
 ## Decisions / feedback
+- Ed: working. **Keep the 2D map picker** (prefers it to the list).
+- Nit: LFO RATE and SYNC must be one param (RATE does nothing unless SYNC is FREE; it also breaks the contract rule "no param may change another's mapping"). OP-1: negative = synced, positive = free; room to innovate.
+- Nit: one page of 4 params per module: drop the LFO PHASE page and the saw OSC page (extra pages go against the spirit of 4 params).
 (Ed's verdict on map vs list and the three tasks goes here.)

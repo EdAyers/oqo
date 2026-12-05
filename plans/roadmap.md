@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0–M5 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + chord → arp, modulation with host-owned routing); M5 awaits Ed's try. Next: M6, effect slots + click-free swaps.
+> **Status:** Phase 2 in progress. M0–M5 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + chord → arp, modulation with host-owned routing); Ed played M5: good, keep the 2D map picker. Now: M6 (`effects`) and `four-params` (one engine page of 4 params per module, Ed's call).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -362,7 +362,7 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
   agent writes a second module in one sitting.
 - **M3 — Envelope page + voice modes** (poly / mono / legato / glide). ✅ (Ed: good)
 - **M4 — Sequencer kind.** Scale degrees, a clock, arp, chord → arp chain. ✅ (Ed: good)
-- **M5 — Modulation.** ✅ (built; Ed to try) Modulator kind, 2–3 slots per track, prototype the
+- **M5 — Modulation.** ✅ (Ed: good; 2D map picker kept) Modulator kind, 2–3 slots per track, prototype the
   target-assignment UX.
 - **M6 — Effect slots** (colour, space, master glue) with click-free swaps.
 - **M7 — Module picker.** Choosing modules with keys only.
