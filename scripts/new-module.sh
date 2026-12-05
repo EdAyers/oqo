@@ -6,19 +6,24 @@
 #   new-module.sh <name>                     voiced instrument (crates/oqo-mod-template)
 #   new-module.sh <name> --kind sequencer    sequencer (crates/oqo-mod-template-seq)
 #   new-module.sh <name> --kind modulator    modulator (crates/oqo-mod-template-mod)
-#   new-module.sh <name> --kind effect       effect: colour, space or glue slot (crates/oqo-mod-template-fx)
+#   new-module.sh <name> --kind effect --slot colour|space|glue
+#                                            effect (crates/oqo-mod-template-fx); the slot is required:
+#                                            where it sits in the chain is part of what it is
 # See docs/writing-modules.md.
 set -euo pipefail
 
-usage="usage: new-module.sh <name> [--kind instrument|sequencer|modulator|effect]   (name: lowercase letters/digits, e.g. pluck)"
+usage="usage: new-module.sh <name> [--kind instrument|sequencer|modulator|effect] [--slot colour|space|glue]   (name: lowercase letters/digits, e.g. pluck; --slot is required for effects)"
 name=${1:?$usage}
+shift
 kind=instrument
-if [[ ${2:-} == --kind ]]; then
-    kind=${3:?$usage}
-elif [[ -n ${2:-} ]]; then
-    echo "$usage" >&2
-    exit 1
-fi
+slot=
+while (($#)); do
+    case $1 in
+    --kind) kind=${2:?$usage}; shift 2 ;;
+    --slot) slot=${2:?$usage}; shift 2 ;;
+    *) echo "$usage" >&2; exit 1 ;;
+    esac
+done
 case $kind in
 instrument | sequencer | modulator | effect) ;;
 *)
@@ -26,6 +31,25 @@ instrument | sequencer | modulator | effect) ;;
     exit 1
     ;;
 esac
+if [[ $kind == effect ]]; then
+    case $slot in
+    colour | space | glue) ;;
+    "")
+        echo "an effect needs --slot colour|space|glue (no default: forgetting it would put a reverb before the space slot):" >&2
+        echo "  colour = per track, right after the instrument (drive, filter, chorus)" >&2
+        echo "  space  = per track, after colour (delay, reverb: the room, usually a tail)" >&2
+        echo "  glue   = the master bus, before the soft clip (compressor, limiter)" >&2
+        exit 1
+        ;;
+    *)
+        echo "unknown slot '$slot' (colour, space or glue)" >&2
+        exit 1
+        ;;
+    esac
+elif [[ -n $slot ]]; then
+    echo "--slot is only for --kind effect" >&2
+    exit 1
+fi
 if ! [[ $name =~ ^[a-z][a-z0-9]{1,15}$ ]]; then
     echo "module name must be 2-16 chars: lowercase letters and digits, starting with a letter (got '$name')" >&2
     exit 1
@@ -77,6 +101,8 @@ done
 if [[ $kind == sequencer ]]; then
     perl -0pi -e "s{//! The sequencer template:.*?\n\n(mod desc)}{//! $upper: an oqo sequencer. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`seq.rs\` (the \`Sequencer\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
 elif [[ $kind == effect ]]; then
+    Slot="$(echo "${slot:0:1}" | tr '[:lower:]' '[:upper:]')${slot:1}"
+    perl -pi -e "s/EffectSlot::Colour/EffectSlot::$Slot/" "$dst/src/desc.rs"
     perl -0pi -e "s{//! The effect template:.*?\n\n(mod desc)}{//! $upper: an oqo effect. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`fx.rs\` (the \`Effect\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
 elif [[ $kind == modulator ]]; then
     perl -0pi -e "s{//! The modulator template:.*?\n\n(mod desc)}{//! $upper: an oqo modulator. See docs/writing-modules.md.\n//!\n//! Files: \`desc.rs\` (declaration), \`modulator.rs\` (the \`Modulator\` and its view).\n\n\$1}s" "$dst/src/lib.rs"
@@ -97,7 +123,8 @@ created crates/oqo-mod-$name and registered it in crates/oqo-modules
 MSG
 if [[ $kind == effect ]]; then
     cat <<MSG
-  just run --colour $name      play it (--space / --glue by the EffectSlot in desc.rs; press the slot's number key twice to pick it live)
+  just run --$slot $name      play it in the $slot slot (press the slot's number key twice to pick it live)
+  (desc.rs says \`slot: EffectSlot::$Slot\`: check that the harness' defaults and the demo suit it)
   edit: crates/oqo-mod-$name/src/{desc,fx}.rs   (guide: docs/writing-modules.md, section Effects)
 MSG
 elif [[ $kind == modulator ]]; then

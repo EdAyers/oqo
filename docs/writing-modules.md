@@ -503,7 +503,8 @@ tempo) and `oqo-mod-glue` (master compressor) are the references; `oqo-mod-templ
 scaffold.
 
 ```
-just new-module fizz --kind effect      # crates/oqo-mod-fizz, registered; a lowpass in the colour slot
+just new-module fizz --kind effect --slot colour   # crates/oqo-mod-fizz, registered; a lowpass in the colour slot
+                                        # --slot is required (colour | space | glue): it is part of what an effect is
 just module fizz                        # harness: numbers, PNGs, demo.wav
 just run --colour fizz                  # play it (--space / --glue for those slots)
                                         # in the app: 5 / 6 / shift+0 go to a slot's page, press the key again to open the module picker

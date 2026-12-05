@@ -1,4 +1,4 @@
-//! The effect template: `just new-module <name> --kind effect` copies this crate to
+//! The effect template: `just new-module <name> --kind effect --slot colour|space|glue` copies this crate to
 //! `crates/oqo-mod-<name>` and registers it. It is a real, compiling effect (a one-pole
 //! lowpass with a dry/wet MIX, in the colour slot) that the harness tests on every
 //! `just check`.
