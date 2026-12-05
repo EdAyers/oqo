@@ -10,6 +10,7 @@ pub static REGISTRY: &[&ModuleEntry] = &[
     &oqo_mod_fm::ENTRY,
     &oqo_mod_chord::ENTRY,
     &oqo_mod_arp::ENTRY,
+    &oqo_mod_lfo::ENTRY,
     // new-module:entries
 ];
 

@@ -13,10 +13,20 @@
 //! never plays. Space is the trackpad click for now (the module action of the
 //! current page: the arp's LATCH); Tab taps the tempo. Esc toggles trackpad
 //! capture, cmd-q quits, Backspace resets the page. Caps Lock/F13 are never bound.
+//!
+//! Modulation: a modulator's pages come after the play sequencer's; holding shift on one
+//! shows its ROUTING (TARGET, DEPTH), a host page. Hold 1/2/3 and touch any strip: that
+//! param becomes modulator 1/2/3's target (the finger only points, it sets nothing) and
+//! the page turns to that ROUTING. Touching TARGET opens the picker (a 2D map of the
+//! track under the finger, or a one-strip list: the grave key toggles); lifting selects,
+//! Space picks at random while it is open.
 
+use crate::picker;
 use oqo_engine::host_params::{
-    HOST_PARAMS, KEY, SCALE, SONG_PAGE, TEMPO, defaults_norm, host_pages, song_scale,
+    HOST_PARAMS, KEY, MODE, MODS, ROUTING_PAGES, SCALE, SONG_PAGE, TEMPO, defaults_norm,
+    host_pages, mod_depth, mod_target, song_scale,
 };
+use oqo_engine::targets::{Modules, Target, choice_of, targets};
 use oqo_io::{InputEvent, Key, Nanos, Touch, TouchFrame, TouchPhase};
 use oqo_module::{
     ActionPhase, Command, KeyLayout, Kind, Mods, ModuleDesc, NoteId, NoteMsg, PageDesc, ParamAddr,
@@ -48,9 +58,29 @@ pub struct Page {
 /// The two sequencer slots' modules (shape, then play); `None` = empty = pass-through.
 pub type SeqDescs = [Option<&'static ModuleDesc>; 2];
 
+/// The three modulator slots' modules; `None` = no module there (the slot cannot be used).
+pub type ModDescs = [Option<&'static ModuleDesc>; MODS];
+
+/// Depth a modulator gets when the shortcut first aims it (a quarter of the strip each way).
+pub const DEFAULT_DEPTH: f32 = 0.25;
+/// List-picker travel: list entries per pad height of finger motion.
+const LIST_GAIN: f32 = 14.0;
+
 /// Page order: instrument pages, ENV, shape pages, play pages, SONG, SETTINGS.
 /// SETTINGS stays last (it is the shift layer of ENV); SONG sits just before it.
 pub fn pages_of(desc: &'static ModuleDesc, seqs: SeqDescs) -> Vec<Page> {
+    pages_of_track(desc, seqs, [None; MODS], [false; MODS])
+}
+
+/// Page order: instrument pages, ENV, shape pages, play pages, the pages of each modulator
+/// that is `on`, SONG, SETTINGS, then the ROUTING page of each modulator that is on (the
+/// shift layer of its pages: reachable with shift, or by landing there from the shortcut).
+pub fn pages_of_track(
+    desc: &'static ModuleDesc,
+    seqs: SeqDescs,
+    mods: ModDescs,
+    on: [bool; MODS],
+) -> Vec<Page> {
     let page = |slot: Slot| {
         move |p: &PageDesc| Page {
             title: p.title,
@@ -70,9 +100,32 @@ pub fn pages_of(desc: &'static ModuleDesc, seqs: SeqDescs) -> Vec<Page> {
             v.extend(d.pages.iter().map(page(Slot::Sequencer(i as u8))));
         }
     }
+    for (i, d) in mods.iter().enumerate() {
+        if let (Some(d), true) = (d, on[i]) {
+            v.extend(d.pages.iter().map(page(Slot::Modulator(i as u8))));
+        }
+    }
     v.push(page(Slot::Host)(&SONG_PAGE));
     v.extend(settings.map(|p| page(Slot::Host)(p)));
+    for (i, on) in on.iter().enumerate() {
+        if *on && mods[i].is_some() {
+            v.push(page(Slot::Host)(&ROUTING_PAGES[i]));
+        }
+    }
     v
+}
+
+/// Which modulator's ROUTING page is this (the host's TARGET/DEPTH strips)?
+pub fn is_routing(p: &Page) -> Option<usize> {
+    let first = *p.params.first()? as usize;
+    (p.slot == Slot::Host)
+        .then(|| (0..MODS).find(|&i| mod_target(i) == first))
+        .flatten()
+}
+
+/// Is this the host's SETTINGS page?
+pub fn is_settings(p: &Page) -> bool {
+    p.slot == Slot::Host && p.params.first() == Some(&(MODE as u8))
 }
 
 /// Is this the host's SONG page (tempo, key, scale)?
@@ -85,12 +138,40 @@ pub fn is_env(p: &Page) -> bool {
     p.slot == Slot::Host && p.params.first() == Some(&(oqo_engine::host_params::ENV_ATTACK as u8))
 }
 
+/// What a finger is doing: driving a strip, pointing at a param for the modulation
+/// shortcut (it sets nothing), or steering the target picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    Strip,
+    Assign,
+    Picker,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Finger {
     id: u32,
     slot: Slot,
     param: u16,
     last_y: f32,
+    role: Role,
+}
+
+/// How the target picker maps the trackpad.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PickerMode {
+    /// A 2D map of the track: modules across, params down, the pad absolute over it.
+    Map,
+    /// One strip, relative, through the params in page order.
+    List,
+}
+
+/// The open picker: which modulator, which finger, and (list mode) where in the list.
+#[derive(Clone, Copy, Debug)]
+pub struct Picker {
+    pub modulator: usize,
+    finger: u32,
+    /// List mode: position in `0..=table.len()` (fractional between clicks).
+    acc: f32,
 }
 
 /// Held keys → note ids, so key-up releases exactly the note that key started.
@@ -114,9 +195,21 @@ pub struct Session {
     pub host_norm: Vec<f32>,
     /// Base values of the sequencer slots' params.
     pub seq_norm: [Vec<f32>; 2],
+    /// Base values of the modulator slots' params.
+    pub mod_norm: [Vec<f32>; MODS],
+    pub mods: ModDescs,
+    /// Modulators whose pages exist: a slot joins when the shortcut or the picker first
+    /// aims it, and stays (OFF unplugs it, the pages stay).
+    pub mod_on: [bool; MODS],
+    /// What each modulator's TARGET choices mean (the engine builds the same tables).
+    pub tables: [Vec<Target>; MODS],
+    pub picker: Option<Picker>,
+    pub picker_mode: PickerMode,
+    rng: u64,
     sent: Vec<f32>,
     host_sent: Vec<f32>,
     seq_sent: [Vec<f32>; 2],
+    mod_sent: [Vec<f32>; MODS],
     /// Tap-tempo: recent tap times.
     taps: Vec<Nanos>,
     /// Where the held click (Space) went, so its release goes there too.
@@ -147,6 +240,10 @@ impl Session {
     }
 
     pub fn with_sequencers(desc: &'static ModuleDesc, seqs: SeqDescs) -> Self {
+        Self::with_track(desc, seqs, [None; MODS])
+    }
+
+    pub fn with_track(desc: &'static ModuleDesc, seqs: SeqDescs, mods: ModDescs) -> Self {
         let norm: Vec<f32> = desc.params.iter().map(ParamDesc::default_norm).collect();
         let host_norm = defaults_norm(desc);
         let seq_norm: [Vec<f32>; 2] = std::array::from_fn(|i| {
@@ -154,10 +251,28 @@ impl Session {
                 d.params.iter().map(ParamDesc::default_norm).collect()
             })
         });
+        let mod_norm: [Vec<f32>; MODS] = std::array::from_fn(|i| {
+            mods[i].map_or(Vec::new(), |d| {
+                d.params.iter().map(ParamDesc::default_norm).collect()
+            })
+        });
+        let m = Modules {
+            inst: desc,
+            seqs,
+            mods,
+        };
         Self {
             desc,
             seqs,
             pages: pages_of(desc, seqs),
+            mods,
+            mod_on: [false; MODS],
+            tables: std::array::from_fn(|j| targets(&m, j)),
+            picker: None,
+            picker_mode: PickerMode::Map,
+            rng: 0x2545_F491_4F6C_DD1D,
+            mod_sent: mod_norm.clone(),
+            mod_norm,
             page: 0,
             scale: DEFAULT_SCALE,
             sent: norm.clone(),
@@ -199,8 +314,27 @@ impl Session {
     pub fn ring(&self) -> Vec<usize> {
         let has_env = self.env_index().is_some();
         (0..self.pages.len())
-            .filter(|&i| !is_song(&self.pages[i]) && !(has_env && i + 1 == self.pages.len()))
+            .filter(|&i| {
+                let p = &self.pages[i];
+                !is_song(p) && is_routing(p).is_none() && !(has_env && is_settings(p))
+            })
             .collect()
+    }
+
+    fn settings_index(&self) -> Option<usize> {
+        self.pages.iter().position(is_settings)
+    }
+
+    /// Index of modulator `m`'s ROUTING page, if it is on.
+    pub fn routing_index(&self, m: usize) -> Option<usize> {
+        self.pages.iter().position(|p| is_routing(p) == Some(m))
+    }
+
+    /// Index of modulator `m`'s first page, if it is on.
+    pub fn mod_page_index(&self, m: usize) -> Option<usize> {
+        self.pages
+            .iter()
+            .position(|p| p.slot == Slot::Modulator(m as u8))
     }
 
     pub fn ring_len(&self) -> usize {
@@ -210,11 +344,20 @@ impl Session {
     /// Index (into `pages`) of the page shown: the current one, or SETTINGS while
     /// shift is held on the ENV page.
     pub fn shown(&self) -> usize {
-        if self.shift() && is_env(&self.pages[self.page]) {
-            self.pages.len() - 1
-        } else {
-            self.page
+        let cur = &self.pages[self.page];
+        if self.shift() {
+            if is_env(cur)
+                && let Some(i) = self.settings_index()
+            {
+                return i;
+            }
+            if let Slot::Modulator(m) = cur.slot
+                && let Some(i) = self.routing_index(m as usize)
+            {
+                return i;
+            }
         }
+        self.page
     }
 
     pub fn page(&self) -> &Page {
@@ -233,6 +376,7 @@ impl Session {
         match slot {
             Slot::Host => self.host_norm[p],
             Slot::Sequencer(i) => self.seq_norm[i as usize & 1][p],
+            Slot::Modulator(i) => self.mod_norm[(i as usize).min(MODS - 1)][p],
             _ => self.norm[p],
         }
     }
@@ -244,6 +388,10 @@ impl Session {
                 &mut self.seq_norm[i as usize & 1],
                 &mut self.seq_sent[i as usize & 1],
             ),
+            Slot::Modulator(i) => {
+                let i = (i as usize).min(MODS - 1);
+                (&mut self.mod_norm[i], &mut self.mod_sent[i])
+            }
             _ => (&mut self.norm, &mut self.sent),
         }
     }
@@ -254,6 +402,11 @@ impl Session {
             Slot::Sequencer(i) => {
                 &self.seqs[i as usize & 1]
                     .expect("page of an empty slot")
+                    .params[param as usize]
+            }
+            Slot::Modulator(i) => {
+                &self.mods[(i as usize).min(MODS - 1)]
+                    .expect("page of an empty modulator slot")
                     .params[param as usize]
             }
             _ => &self.desc.params[param as usize],
@@ -325,15 +478,16 @@ impl Session {
             Key::Escape => {
                 self.captured = !self.captured;
                 self.fingers.clear();
+                self.picker = None;
                 self.strip_active = [false; STRIPS];
             }
             Key::Left | Key::Right if self.shift() => {
                 // shift+arrows: the host pages. ENV (shown as SETTINGS while shift
                 // is down), then SONG; the same key again goes back and forth.
                 let first = self.env_index().or_else(|| {
-                    self.pages
-                        .iter()
-                        .position(|p| p.slot == Slot::Host && !is_song(p))
+                    self.pages.iter().position(|p| {
+                        p.slot == Slot::Host && !is_song(p) && is_routing(p).is_none()
+                    })
                 });
                 let song = self.pages.iter().position(is_song);
                 self.page = match (first, song) {
@@ -342,6 +496,11 @@ impl Session {
                     (None, Some(s)) => s,
                     _ => self.page,
                 };
+            }
+            Key::Left | Key::Right if is_routing(&self.pages[self.page]).is_some() => {
+                // off the ROUTING page, back to the modulator's own pages
+                let m = is_routing(&self.pages[self.page]).unwrap_or(0);
+                self.page = self.mod_page_index(m).unwrap_or(self.page);
             }
             Key::Left | Key::Right => {
                 let ring = self.ring();
@@ -354,9 +513,22 @@ impl Session {
                     None => ring[n - 1],
                 };
             }
+            Key::Space if self.picker.is_some() => self.pick_random(out),
+            Key::Grave => {
+                self.picker_mode = match self.picker_mode {
+                    PickerMode::Map => PickerMode::List,
+                    PickerMode::List => PickerMode::Map,
+                };
+                if let Some(m) = self.picker.map(|p| p.modulator) {
+                    let c = self.list_pos(m) as f32;
+                    if let Some(p) = self.picker.as_mut() {
+                        p.acc = c;
+                    }
+                }
+            }
             Key::Space => {
                 let slot = match self.pages[self.page].slot {
-                    s @ Slot::Sequencer(_) => s,
+                    s @ (Slot::Sequencer(_) | Slot::Modulator(_)) => s,
                     _ => Slot::Instrument,
                 };
                 self.click = Some(slot);
@@ -524,12 +696,51 @@ impl Session {
         self.strip_active = [false; STRIPS];
         if !self.captured {
             self.fingers.clear();
+            self.picker = None;
             return;
         }
         let live: Vec<Touch> = self.touches.clone();
         let mut next: Vec<Finger> = Vec::with_capacity(live.len());
         for t in &live {
             let prev = self.fingers.iter().find(|k| k.id == t.id).copied();
+            match prev {
+                Some(k) if k.role == Role::Assign => {
+                    next.push(Finger { last_y: t.y, ..k });
+                    continue;
+                }
+                Some(k) if k.role == Role::Picker => {
+                    self.picker_move(t, k.last_y, out);
+                    next.push(Finger { last_y: t.y, ..k });
+                    continue;
+                }
+                Some(_) => {}
+                None => {
+                    // a new finger on a strip: the modulation shortcut, or the picker
+                    let z = ((t.x * STRIPS as f32) as usize).min(STRIPS - 1);
+                    let pg = *self.page();
+                    if let Some(&p) = pg.params.get(z) {
+                        let role = if let Some(m) = self.assign_key() {
+                            self.assign(m, pg.slot, p as u16, out);
+                            Some(Role::Assign)
+                        } else if let (Some(m), 0) = (is_routing(&pg), z) {
+                            self.open_picker(m, t, out);
+                            Some(Role::Picker)
+                        } else {
+                            None
+                        };
+                        if let Some(role) = role {
+                            next.push(Finger {
+                                id: t.id,
+                                slot: pg.slot,
+                                param: p as u16,
+                                last_y: t.y,
+                                role,
+                            });
+                            continue;
+                        }
+                    }
+                }
+            }
             // the strip is chosen at touch-down by x, and the param it drives
             // stays that one even if the page turns or the finger drifts
             let (zone, slot, param) = match prev {
@@ -585,9 +796,217 @@ impl Session {
                 slot,
                 param,
                 last_y: t.y,
+                role: Role::Strip,
             });
         }
+        // lifting the picker's finger closes it: the target it was on is the choice
+        if let Some(pk) = self.picker
+            && !next
+                .iter()
+                .any(|f| f.id == pk.finger && f.role == Role::Picker)
+        {
+            self.picker = None;
+        }
         self.fingers = next;
+    }
+
+    // ------------------------------------------------------------ modulation
+
+    /// The modulator (0..3) whose number key is held: the shortcut is active.
+    pub fn assign_key(&self) -> Option<usize> {
+        self.held.iter().rev().find_map(|k| match k {
+            Key::Digit1 => Some(0),
+            Key::Digit2 => Some(1),
+            Key::Digit3 => Some(2),
+            _ => None,
+        })
+    }
+
+    /// Modulator `m`'s TARGET choice (0 = OFF) from its base value.
+    pub fn choice(&self, m: usize) -> usize {
+        let i = mod_target(m);
+        HOST_PARAMS[i].to_plain(self.host_norm[i]).round() as usize
+    }
+
+    /// Modulator `m`'s DEPTH (`-1..=1`).
+    pub fn depth(&self, m: usize) -> f32 {
+        let i = mod_depth(m);
+        HOST_PARAMS[i].to_plain(self.host_norm[i])
+    }
+
+    /// What modulator `m` is aimed at.
+    pub fn target(&self, m: usize) -> Option<&Target> {
+        self.choice(m)
+            .checked_sub(1)
+            .and_then(|k| self.tables[m].get(k))
+    }
+
+    /// The active modulators (on, aimed, depth not 0) that move `(slot, param)`.
+    pub fn modulators_of(&self, slot: Slot, param: u16) -> Vec<usize> {
+        (0..MODS)
+            .filter(|&j| {
+                self.mod_on[j]
+                    && self.depth(j) != 0.0
+                    && self
+                        .target(j)
+                        .is_some_and(|t| t.slot == slot && t.param == param)
+            })
+            .collect()
+    }
+
+    /// The picker's map for modulator `m`: columns of the modules it can aim at (the
+    /// other modulators only once their pages exist).
+    pub fn picker_columns(&self, m: usize) -> Vec<picker::Column> {
+        let on = self.mod_on;
+        picker::columns(&self.tables[m], |t| match t.slot {
+            Slot::Modulator(i) => on[(i as usize).min(MODS - 1)],
+            _ => true,
+        })
+    }
+
+    /// The list picker's entries as TARGET choices: OFF, then every visible target in page order.
+    pub fn list_choices(&self, m: usize) -> Vec<usize> {
+        let on = self.mod_on;
+        std::iter::once(0)
+            .chain(
+                self.tables[m]
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, t)| match t.slot {
+                        Slot::Modulator(i) => on[(i as usize).min(MODS - 1)],
+                        _ => true,
+                    })
+                    .map(|(i, _)| i + 1),
+            )
+            .collect()
+    }
+
+    /// Where the current target sits in [`Session::list_choices`].
+    pub fn list_pos(&self, m: usize) -> usize {
+        let c = self.choice(m);
+        self.list_choices(m)
+            .iter()
+            .position(|&x| x == c)
+            .unwrap_or(0)
+    }
+
+    /// Base value (normalised) of a param on any page.
+    pub fn base(&self, slot: Slot, param: u16) -> f32 {
+        self.base_norm(slot, param)
+    }
+
+    /// The descriptor of a param on any page.
+    pub fn param_desc(&self, slot: Slot, param: u16) -> &'static ParamDesc {
+        self.desc_of(slot, param)
+    }
+
+    fn set_target(&mut self, m: usize, choice: usize, out: &mut Vec<Command>) {
+        let i = mod_target(m);
+        self.set_norm(
+            Slot::Host,
+            i as u16,
+            HOST_PARAMS[i].to_norm(choice as f32),
+            out,
+        );
+        let d = mod_depth(m);
+        if choice > 0 && self.host_norm[d] == HOST_PARAMS[d].default_norm() {
+            // an aimed modulator with no depth would be silent: start with some
+            self.set_norm(
+                Slot::Host,
+                d as u16,
+                HOST_PARAMS[d].to_norm(DEFAULT_DEPTH),
+                out,
+            );
+        }
+    }
+
+    /// The shortcut: modulator `m` now aims at `(slot, param)` (if the track allows it),
+    /// its pages join the ring, and the screen lands on its ROUTING.
+    fn assign(&mut self, m: usize, slot: Slot, param: u16, out: &mut Vec<Command>) {
+        if self.mods[m].is_none() {
+            return;
+        }
+        let choice = choice_of(&self.tables[m], slot, param);
+        if choice == 0 {
+            return; // not a target (stepped, a modulator that cannot be reached, SONG...)
+        }
+        self.set_target(m, choice, out);
+        self.join(m);
+        if let Some(i) = self.routing_index(m) {
+            self.page = i;
+        }
+    }
+
+    /// Modulator `m`'s pages appear.
+    fn join(&mut self, m: usize) {
+        if !self.mod_on[m] {
+            self.mod_on[m] = true;
+            self.pages = pages_of_track(self.desc, self.seqs, self.mods, self.mod_on);
+            self.page = self.page.min(self.pages.len() - 1);
+        }
+    }
+
+    fn open_picker(&mut self, m: usize, t: &Touch, out: &mut Vec<Command>) {
+        self.picker = Some(Picker {
+            modulator: m,
+            finger: t.id,
+            acc: self.list_pos(m) as f32,
+        });
+        // the map is absolute: touching down already selects; the list is relative
+        if self.picker_mode == PickerMode::Map {
+            self.picker_move(t, t.y, out);
+        }
+    }
+
+    fn picker_move(&mut self, t: &Touch, last_y: f32, out: &mut Vec<Command>) {
+        let Some(mut pk) = self.picker else {
+            return;
+        };
+        let m = pk.modulator;
+        match self.picker_mode {
+            PickerMode::Map => {
+                if let Some(i) = picker::hit(&self.picker_columns(m), t.x, t.y)
+                    && self.choice(m) != i + 1
+                {
+                    self.set_target(m, i + 1, out);
+                }
+            }
+            PickerMode::List => {
+                // up the pad = up the list; one click per entry
+                let list = self.list_choices(m);
+                let n = (list.len() - 1) as f32;
+                pk.acc = (pk.acc - (t.y - last_y) * LIST_GAIN).clamp(0.0, n);
+                self.picker = Some(pk);
+                let c = list[pk.acc.round() as usize];
+                if self.choice(m) != c {
+                    self.set_target(m, c, out);
+                }
+            }
+        }
+    }
+
+    /// Space while the picker is open: a random target (deterministic: a function of the log).
+    fn pick_random(&mut self, out: &mut Vec<Command>) {
+        let Some(m) = self.picker.map(|p| p.modulator) else {
+            return;
+        };
+        let cols = self.picker_columns(m);
+        let all: Vec<usize> = cols
+            .iter()
+            .flat_map(|c| c.entries.iter().copied())
+            .collect();
+        if all.is_empty() {
+            return;
+        }
+        self.rng ^= self.rng << 13;
+        self.rng ^= self.rng >> 7;
+        self.rng ^= self.rng << 17;
+        let i = all[(self.rng >> 11) as usize % all.len()];
+        self.set_target(m, i + 1, out);
+        let pos = self.list_pos(m) as f32;
+        if let Some(p) = self.picker.as_mut() {
+            p.acc = pos;
+        }
     }
 
     /// Which strip of the *current* page shows this param (for the display).

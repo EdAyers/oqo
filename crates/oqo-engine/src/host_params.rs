@@ -28,8 +28,32 @@ pub const MODE_LEGATO: usize = 2;
 /// open question 6); the range clamps it when something does.
 pub const BEND_RANGES: [f32; 7] = [0.0, 1.0, 2.0, 5.0, 7.0, 12.0, 24.0];
 
+/// Labels of the `TARGET` params: choice 0 is OFF, choice `k` is entry `k - 1` of the
+/// track's target table (`targets.rs`). The strip shows the real name, not these.
+pub static TARGET_LABELS: [&str; 64] = [
+    "OFF", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14",
+    "T15", "T16", "T17", "T18", "T19", "T20", "T21", "T22", "T23", "T24", "T25", "T26", "T27",
+    "T28", "T29", "T30", "T31", "T32", "T33", "T34", "T35", "T36", "T37", "T38", "T39", "T40",
+    "T41", "T42", "T43", "T44", "T45", "T46", "T47", "T48", "T49", "T50", "T51", "T52", "T53",
+    "T54", "T55", "T56", "T57", "T58", "T59", "T60", "T61", "T62", "T63",
+];
+
+/// Modulator slots per track.
+pub const MODS: usize = 3;
+/// Most targets a modulator can pick (choice 0 is OFF).
+pub const MAX_TARGETS: usize = 63;
+/// `TARGET` of modulator slot `i` (host param index); `DEPTH` follows it.
+pub const fn mod_target(i: usize) -> usize {
+    SCALE + 1 + 2 * i
+}
+pub const fn mod_depth(i: usize) -> usize {
+    SCALE + 2 + 2 * i
+}
+/// Host params in all: ENV, SETTINGS, SONG, then TARGET/DEPTH per modulator slot.
+pub const N_HOST: usize = SCALE + 1 + 2 * MODS;
+
 /// Times are "seconds to fall 60 dB" for decay and release; attack is a linear ramp.
-pub static HOST_PARAMS: [ParamDesc; 11] = [
+pub static HOST_PARAMS: [ParamDesc; N_HOST] = [
     ParamDesc::continuous(
         "env.a",
         "ATTACK",
@@ -111,6 +135,18 @@ pub static HOST_PARAMS: [ParamDesc; 11] = [
         ],
         1,
     ),
+    // ROUTING of modulator slot 1..3: where it goes and how far (normalised units: depth
+    // 1.0 sweeps the whole strip). Host params like any other, so they are recordable
+    // and randomisable; the depth is not itself modulatable.
+    ParamDesc::stepped("mod1.target", "TARGET", &TARGET_LABELS, 0),
+    ParamDesc::bipolar("mod1.depth", "DEPTH", 1.0, Curve::Linear, Unit::None)
+        .with_modulatable(false),
+    ParamDesc::stepped("mod2.target", "TARGET", &TARGET_LABELS, 0),
+    ParamDesc::bipolar("mod2.depth", "DEPTH", 1.0, Curve::Linear, Unit::None)
+        .with_modulatable(false),
+    ParamDesc::stepped("mod3.target", "TARGET", &TARGET_LABELS, 0),
+    ParamDesc::bipolar("mod3.depth", "DEPTH", 1.0, Curve::Linear, Unit::None)
+        .with_modulatable(false),
 ];
 
 pub const DEFAULT_TEMPO: f32 = 120.0;
@@ -166,6 +202,22 @@ pub static HOST_PAGES: [PageDesc; 2] = [
     PageDesc {
         title: "SETTINGS",
         params: &[MODE as u8, GLIDE as u8, VOICES as u8, BEND as u8],
+    },
+];
+
+/// The ROUTING page of modulator slot `i` (the shift layer of that modulator's pages).
+pub static ROUTING_PAGES: [PageDesc; MODS] = [
+    PageDesc {
+        title: "ROUTING",
+        params: &[mod_target(0) as u8, mod_depth(0) as u8],
+    },
+    PageDesc {
+        title: "ROUTING",
+        params: &[mod_target(1) as u8, mod_depth(1) as u8],
+    },
+    PageDesc {
+        title: "ROUTING",
+        params: &[mod_target(2) as u8, mod_depth(2) as u8],
     },
 ];
 

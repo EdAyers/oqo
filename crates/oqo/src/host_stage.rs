@@ -232,6 +232,133 @@ pub fn settings_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry, max_
     c.text(cw.saturating_sub(btxt.len()), 0, &btxt, 0.35);
 }
 
+/// What the host knows about a modulator slot's routing, for its header and ROUTING stage.
+#[derive(Clone, Debug)]
+pub struct RoutingInfo {
+    pub m: usize,
+    pub module: &'static str,
+    /// `(module, param)` names of the target, `None` = OFF.
+    pub target: Option<(String, &'static str)>,
+    /// `-1..=1`.
+    pub depth: f32,
+    /// What the modulator produced in the latest cell, `-1..=1`.
+    pub value: f32,
+    /// The target's base and effective (live) strip positions, `0..1`, with their texts.
+    pub base: Option<f32>,
+    pub eff: Option<f32>,
+    pub base_text: String,
+    pub eff_text: String,
+}
+
+fn disc(c: &mut dyn Canvas, x: i32, y: i32, r: f32, level: f32) {
+    let ri = r.ceil() as i32 + 1;
+    for dy in -ri..=ri {
+        for dx in -2 * ri..=2 * ri {
+            if ((dx as f32 * 0.5).powi(2) + (dy as f32).powi(2)).sqrt() <= r {
+                c.dot(x + dx, y + dy, level);
+            }
+        }
+    }
+}
+
+/// The host's line over a modulator's own stage: where it is aimed and how far.
+pub fn mod_header(c: &mut dyn Canvas, r: &RoutingInfo) {
+    let (cw, ch) = c.size();
+    if cw < 20 || ch < 2 {
+        return;
+    }
+    let to = match &r.target {
+        Some((m, n)) => format!("{m} {n}   depth {:+.2}", r.depth),
+        None => "OFF (shift: ROUTING)".to_string(),
+    };
+    c.text(0, 0, &format!("~{} {} -> {to}", r.m + 1, r.module), 0.8);
+    let tag = "shift: ROUTING";
+    if r.target.is_some() && cw > 60 + tag.len() {
+        c.text(cw - tag.len(), 0, tag, 0.3);
+    }
+}
+
+/// ROUTING: the target's whole strip as a track, the base as a tick, how far the
+/// modulator can swing it (depth) as a bracket, and the live value as a bead.
+pub fn routing_stage(c: &mut dyn Canvas, r: &RoutingInfo) {
+    let (cw, ch) = c.size();
+    if cw < 40 || ch < 7 {
+        return;
+    }
+    let (w, h) = (cw as i32 * 2, ch as i32 * 4);
+    c.text(0, 0, &format!("ROUTING  ~{} {}", r.m + 1, r.module), 0.9);
+    let Some((tm, tn)) = &r.target else {
+        c.text(
+            0,
+            1,
+            &format!(
+                "-> OFF   hold {} and touch any strip, or touch TARGET to pick",
+                r.m + 1
+            ),
+            0.5,
+        );
+        return;
+    };
+    c.text(0, 1, &format!("-> {tm} {tn}"), 0.9);
+    let (x0, x1, y) = (8, w - 8, 16);
+    let at = |v: f32| x0 + (v.clamp(0.0, 1.0) * (x1 - x0) as f32).round() as i32;
+    for x in x0..=x1 {
+        if x % 3 == 0 {
+            c.dot(x, y, 0.22);
+        }
+    }
+    for x in [x0, x1] {
+        for dy in -4..=4 {
+            c.dot(x, y + dy, 0.3);
+        }
+    }
+    if let Some(b) = r.base {
+        // the swing: base +- depth (normalised units), clamped to the strip
+        let (lo, hi) = (at(b - r.depth.abs()), at(b + r.depth.abs()));
+        for x in lo..=hi {
+            c.dot(x, y - 3, 0.55);
+            c.dot(x, y + 3, 0.55);
+        }
+        for dy in -3..=3 {
+            c.dot(lo, y + dy, 0.55);
+            c.dot(hi, y + dy, 0.55);
+        }
+        for dy in -7..=7 {
+            c.dot(at(b), y + dy, 1.0);
+            c.dot(at(b) + 1, y + dy, 0.6);
+        }
+    }
+    if let Some(e) = r.eff {
+        disc(c, at(e), y, 3.4, 1.0);
+    }
+    c.text(
+        0,
+        ch - 1,
+        &format!(
+            "base {}   now {}   modulator {:+.2}",
+            r.base_text, r.eff_text, r.value
+        ),
+        0.55,
+    );
+    // depth: bipolar bar from the centre
+    let (cx, dy) = (w / 2, h - 10);
+    let reach = ((w / 2 - 12) as f32 * r.depth.clamp(-1.0, 1.0)) as i32;
+    for x in (cx.min(cx + reach))..=(cx.max(cx + reach)) {
+        for k in 0..3 {
+            c.dot(x, dy + k, 0.9);
+        }
+    }
+    for k in -3..=5 {
+        c.dot(cx, dy + k, 0.4);
+    }
+    c.text(
+        (cx as usize / 2).saturating_sub(5),
+        ch - 3,
+        &format!("DEPTH {:+.2}", r.depth),
+        0.6,
+    );
+}
+
 const NOTE_NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];

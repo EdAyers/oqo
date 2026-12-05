@@ -9,8 +9,9 @@
 //! ```
 
 use crate::host_stage;
-use crate::session::{STRIPS, Session, is_env, is_song};
+use crate::session::{Page, PickerMode, STRIPS, Session, is_env, is_routing, is_song};
 use oqo_engine::Snapshot;
+use oqo_engine::host_params::MODS;
 use oqo_gfx::scene::{COLS, Cell, ROWS, Scene, put, set_dot};
 use oqo_io::Key;
 use oqo_module::{Canvas, Kind, ParamDesc, ParamKind, Slot, Unit, View, ViewCtx};
@@ -88,6 +89,7 @@ pub fn format_value(d: &ParamDesc, v: f32) -> String {
         Unit::Ratio => format!("{v:.1}x"),
         Unit::Beats => format!("{v:.2}b"),
         Unit::Bpm => format!("{v:.0}bpm"),
+        Unit::Degrees => format!("{v:.0}deg"),
         _ => match d.kind {
             ParamKind::Bipolar { .. } => format!("{v:+.2}"),
             _ => format!("{v:.2}"),
@@ -102,10 +104,12 @@ fn max_voices(s: &Session) -> usize {
     }
 }
 
-/// The view halves of a track: the instrument's and the two sequencer slots'.
+/// The view halves of a track: the instrument's, the two sequencer slots' and the
+/// three modulator slots'.
 pub struct Views {
     pub inst: Box<dyn View>,
     pub seq: [Option<Box<dyn View>>; 2],
+    pub mods: [Option<Box<dyn View>>; MODS],
 }
 
 /// `time`/`dt`: the view's own clock (seconds), not audio time.
@@ -117,7 +121,16 @@ pub fn build_views(
     dt: f32,
     hud: &Hud,
 ) -> Scene {
-    build_inner(s, snap, views.inst.as_mut(), &mut views.seq, time, dt, hud)
+    build_inner(
+        s,
+        snap,
+        views.inst.as_mut(),
+        &mut views.seq,
+        &mut views.mods,
+        time,
+        dt,
+        hud,
+    )
 }
 
 /// A track with no sequencer views (sequencer pages stay blank).
@@ -129,14 +142,49 @@ pub fn build(
     dt: f32,
     hud: &Hud,
 ) -> Scene {
-    build_inner(s, snap, view, &mut [None, None], time, dt, hud)
+    build_inner(
+        s,
+        snap,
+        view,
+        &mut [None, None],
+        &mut [None, None, None],
+        time,
+        dt,
+        hud,
+    )
 }
 
+/// A tab's text: modulator pages carry their slot (`~1 WAVE`).
+fn tab_title(p: &Page) -> String {
+    match p.slot {
+        Slot::Modulator(i) => format!("~{} {}", i + 1, p.title),
+        _ => match is_routing(p) {
+            Some(i) => format!("~{} {}", i + 1, p.title),
+            None => p.title.to_string(),
+        },
+    }
+}
+
+/// Effective plain value of a param on any page (what the DSP got, modulation included).
+fn effective(snap: &Snapshot, slot: Slot, param: u16) -> Option<f32> {
+    let p = param as usize;
+    match slot {
+        Slot::Instrument => snap.params.get(p),
+        Slot::Host => snap.host_params.get(p),
+        Slot::Sequencer(i) => snap.seq[i as usize & 1].params.get(p),
+        Slot::Modulator(i) => snap.mods[(i as usize).min(MODS - 1)].params.get(p),
+        _ => None,
+    }
+    .copied()
+}
+
+#[allow(clippy::too_many_arguments)]
 fn build_inner(
     s: &Session,
     snap: &Snapshot,
     view: &mut dyn View,
     seq_views: &mut [Option<Box<dyn View>>; 2],
+    mod_views: &mut [Option<Box<dyn View>>; MODS],
     time: f64,
     dt: f32,
     hud: &Hud,
@@ -151,6 +199,11 @@ fn build_inner(
         chain += &format!("{} > ", d.name);
     }
     chain += s.desc.name;
+    for (i, d) in s.mods.iter().enumerate() {
+        if let (Some(d), true) = (d, s.mod_on[i]) {
+            chain += &format!("   ~{} {}", i + 1, d.name);
+        }
+    }
     put(&mut cells, 2, 1, &chain, 1.0);
     put(
         &mut cells,
@@ -175,12 +228,12 @@ fn build_inner(
     for i in shown {
         let on = i == s.page;
         // holding shift on ENV shows SETTINGS in its place
-        let title = if on { s.page().title } else { s.pages[i].title };
-        let label = if on {
-            format!("[{title}]")
+        let title = if on {
+            tab_title(s.page())
         } else {
-            title.to_string()
+            tab_title(&s.pages[i])
         };
+        let label = if on { format!("[{title}]") } else { title };
         put(&mut cells, x, 3, &label, if on { 1.0 } else { 0.35 });
         x += label.len() + 3;
     }
@@ -192,6 +245,10 @@ fn build_inner(
         let (params, telemetry) = match page.slot {
             Slot::Sequencer(i) => {
                 let q = &snap.seq[i as usize & 1];
+                (&q.params, &q.telemetry)
+            }
+            Slot::Modulator(i) => {
+                let q = &snap.mods[(i as usize).min(MODS - 1)];
                 (&q.params, &q.telemetry)
             }
             _ => (&snap.params, &snap.module),
@@ -214,9 +271,25 @@ fn build_inner(
             if let Some(v) = seq_views[i as usize & 1].as_mut() {
                 v.draw(&ctx, &mut c);
             }
+        } else if let Slot::Modulator(i) = page.slot {
+            // the module draws under a line the host owns: where it is aimed, how far
+            let i = (i as usize).min(MODS - 1);
+            host_stage::mod_header(&mut c, &routing_info(s, snap, i));
+            if let Some(v) = mod_views[i].as_mut() {
+                let mut sub = RegionCanvas {
+                    cells: c.cells,
+                    x0,
+                    y0: y0 + 1,
+                    w,
+                    h: h - 1,
+                };
+                v.draw(&ctx, &mut sub);
+            }
         } else if page.slot == Slot::Host {
             // ENV, SETTINGS and SONG are the same for every module: the host draws them
-            if is_song(page) {
+            if let Some(m) = is_routing(page) {
+                host_stage::routing_stage(&mut c, &routing_info(s, snap, m));
+            } else if is_song(page) {
                 host_stage::song_stage(&mut c, &snap.host_params, &snap.host);
             } else if is_env(page) {
                 host_stage::env_stage(&mut c, &snap.host_params, &snap.host);
@@ -235,41 +308,248 @@ fn build_inner(
         let active = s.strip_active[i];
         match s.strip(i) {
             Some((d, norm)) => {
+                // a modulated strip: the base stays where the finger put it, the live
+                // value (what the sound gets) moves around it
+                let pg = s.page();
+                let idx = pg.params[i] as u16;
+                let by = s.modulators_of(pg.slot, idx);
+                let eff = (!by.is_empty())
+                    .then(|| effective(snap, pg.slot, idx))
+                    .flatten();
+                let mut name = d.name.to_string();
+                for j in &by {
+                    name += &format!(" ~{}", j + 1);
+                }
                 put(
                     &mut cells,
                     x0 + 1,
                     LABEL_ROW,
-                    d.name,
+                    &name,
                     if active { 1.0 } else { 0.7 },
                 );
+                let shown = eff.unwrap_or_else(|| d.to_plain(norm));
                 put(
                     &mut cells,
                     x0 + 1,
                     VALUE_ROW,
-                    &format_value(d, d.to_plain(norm)),
+                    &format_value(d, shown),
                     if active { 1.0 } else { 0.55 },
                 );
-                bar(&mut cells, (x0 + 1, BAR_ROW, w - 2, BAR_H), d, norm, active);
+                let eff_norm = eff.map(|e| d.to_norm(e));
+                bar(
+                    &mut cells,
+                    (x0 + 1, BAR_ROW, w - 2, BAR_H),
+                    d,
+                    norm,
+                    active,
+                    eff_norm,
+                );
             }
             None => bar_empty(&mut cells, (x0 + 1, BAR_ROW, w - 2, BAR_H)),
         }
     }
-    fingers(&mut cells, s);
+    if s.picker.is_some() {
+        picker_overlay(&mut cells, s, snap);
+    } else {
+        fingers(&mut cells, s);
+    }
     keyboard(&mut cells, s);
 
     for (i, l) in hud.lines.iter().take(2).enumerate() {
         put(&mut cells, 2, 27 + i, l, 0.45);
     }
-    put(
-        &mut cells,
-        2,
-        ROWS - 1,
-        "z a q keys  <- -> page  shift: settings, song  space click  tab tempo  bksp reset  esc pad",
-        0.3,
-    );
+    match s.assign_key() {
+        Some(m) => put(
+            &mut cells,
+            2,
+            ROWS - 1,
+            &format!(
+                "MOD {}: touch any strip to aim modulator {} at it",
+                m + 1,
+                m + 1
+            ),
+            1.0,
+        ),
+        None => put(
+            &mut cells,
+            2,
+            ROWS - 1,
+            "z a q keys  <- -> page  shift: settings, routing, song  hold 1/2/3 + strip: modulate  space click  tab tempo  esc pad",
+            0.3,
+        ),
+    }
     // the beat pulses on the screen edge, brightest on the beat
     let pulse = (1.0 - snap.host.beat.max(0.0).fract()).powi(3);
     Scene { cells, mode, pulse }
+}
+
+fn routing_info(s: &Session, snap: &Snapshot, m: usize) -> host_stage::RoutingInfo {
+    let t = s.target(m);
+    let (mut base, mut eff, mut base_text, mut eff_text) =
+        (None, None, String::new(), String::new());
+    if let Some(t) = t {
+        let d = s.param_desc(t.slot, t.param);
+        let b = s.base(t.slot, t.param);
+        base = Some(b);
+        base_text = format_value(d, d.to_plain(b));
+        if let Some(e) = effective(snap, t.slot, t.param) {
+            eff = Some(d.to_norm(e));
+            eff_text = format_value(d, e);
+        }
+    }
+    host_stage::RoutingInfo {
+        m,
+        module: s.mods[m].map_or("", |d| d.name),
+        target: t.map(|t| (t.module.clone(), t.name)),
+        depth: s.depth(m),
+        value: snap.mods[m].value,
+        base,
+        eff,
+        base_text,
+        eff_text,
+    }
+}
+
+/// The picker over the stage and the strips (rows 4-22): the 2D map of the track, or the
+/// page-ordered list. A finger ring shows where the pad is pointing.
+fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
+    let Some(pk) = s.picker else {
+        return;
+    };
+    let m = pk.modulator;
+    let (top, bottom) = (4usize, 22usize);
+    for y in top..=bottom {
+        put(cells, PX, y, &" ".repeat(PW), 0.0);
+    }
+    let sel = s.choice(m).checked_sub(1);
+    let sel_name = s
+        .target(m)
+        .map_or("OFF".to_string(), |t| format!("{} {}", t.module, t.name));
+    let mode = match s.picker_mode {
+        PickerMode::Map => "map",
+        PickerMode::List => "list",
+    };
+    put(
+        cells,
+        PX,
+        top,
+        &format!("~{} TARGET  -> {sel_name}", m + 1),
+        1.0,
+    );
+    put(
+        cells,
+        PX + PW - 44,
+        top,
+        &format!("{mode}   ` toggles   space: random   lift: select"),
+        0.4,
+    );
+    let live = effective_of_target(s, snap, m);
+    if let Some(txt) = live {
+        put(cells, PX, top + 1, &txt, 0.55);
+    }
+    match s.picker_mode {
+        PickerMode::Map => {
+            let cols = s.picker_columns(m);
+            let rows = crate::picker::rows(&cols);
+            if cols.is_empty() || rows == 0 {
+                return;
+            }
+            let (y0, avail) = (top + 3, bottom - top - 3);
+            let rh = (avail / rows).clamp(1, 2);
+            let cw = PW / cols.len();
+            for (c, col) in cols.iter().enumerate() {
+                let x = PX + c * cw;
+                put(cells, x + 1, y0 - 1, &col.label, 0.85);
+                for (r, &e) in col.entries.iter().enumerate() {
+                    let on = sel == Some(e);
+                    let t = &s.tables[m][e];
+                    let txt = if on {
+                        format!(">{}<", t.name)
+                    } else {
+                        format!(" {}", t.name)
+                    };
+                    put(cells, x + 1, y0 + r * rh, &txt, if on { 1.0 } else { 0.45 });
+                }
+                if c > 0 {
+                    for y in (y0 * 4 - 4)..((y0 + rows * rh) * 4) {
+                        if y % 3 == 0 {
+                            set_dot(cells, (x * 2) as i32, y as i32, 0.2);
+                        }
+                    }
+                }
+            }
+            // where the finger is: the pad is absolute over this rectangle
+            if s.captured {
+                let (gw, gh) = ((PW * 2) as f32, (rows * rh * 4) as f32);
+                for t in s.touches.iter().take(1) {
+                    let cx = (PX * 2) as f32 + t.x * gw;
+                    let cy = (y0 * 4) as f32 + (1.0 - t.y) * gh;
+                    for dy in -9..=9 {
+                        for dx in -9..=9 {
+                            let d = ((dx as f32).powi(2) + (dy as f32 * 0.75).powi(2)).sqrt();
+                            if d > 3.1 && d < 4.5 {
+                                set_dot(cells, cx as i32 + dx, cy as i32 + dy, 0.8);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        PickerMode::List => {
+            let list = s.list_choices(m);
+            let at = s.list_pos(m);
+            let rows = bottom - top - 3;
+            let first = at
+                .saturating_sub(rows / 2)
+                .min(list.len().saturating_sub(rows));
+            let mut last_mod = String::new();
+            for (r, &c) in list.iter().enumerate().skip(first).take(rows) {
+                let y = top + 2 + (r - first);
+                let (label, name) = match c.checked_sub(1) {
+                    None => (String::new(), "OFF".to_string()),
+                    Some(e) => (
+                        s.tables[m][e].module.clone(),
+                        s.tables[m][e].name.to_string(),
+                    ),
+                };
+                if label != last_mod {
+                    put(cells, PX + 2, y, &label, 0.8);
+                    last_mod = label;
+                }
+                let on = r == at;
+                put(
+                    cells,
+                    PX + 14,
+                    y,
+                    &if on {
+                        format!(">{name}<")
+                    } else {
+                        format!(" {name}")
+                    },
+                    if on { 1.0 } else { 0.45 },
+                );
+            }
+            put(
+                cells,
+                PX + 40,
+                top + 2,
+                "slide a finger up/down the pad: one click per entry",
+                0.35,
+            );
+        }
+    }
+}
+
+fn effective_of_target(s: &Session, snap: &Snapshot, m: usize) -> Option<String> {
+    let t = s.target(m)?;
+    let d = s.param_desc(t.slot, t.param);
+    let e = effective(snap, t.slot, t.param)?;
+    Some(format!(
+        "base {}   now {}   depth {:+.2}",
+        format_value(d, d.to_plain(s.base(t.slot, t.param))),
+        format_value(d, e),
+        s.depth(m)
+    ))
 }
 
 type Rect = (usize, usize, usize, usize);
@@ -286,7 +566,7 @@ fn dots(cells: &mut [Cell], (x0, y0, w, h): Rect, f: impl Fn(i32, i32) -> Option
 
 /// A strip: fills from the bottom to the value (bipolar: from the centre,
 /// with a centre mark). Stepped params show their zones as notches.
-fn bar(cells: &mut [Cell], rect: Rect, d: &ParamDesc, v: f32, active: bool) {
+fn bar(cells: &mut [Cell], rect: Rect, d: &ParamDesc, v: f32, active: bool, eff: Option<f32>) {
     let (_, _, w, h) = rect;
     let total = (h * 4) as i32;
     let top = ((1.0 - v.clamp(0.0, 1.0)) * total as f32) as i32;
@@ -297,7 +577,24 @@ fn bar(cells: &mut [Cell], rect: Rect, d: &ParamDesc, v: f32, active: bool) {
         _ => 0,
     };
     let mid = total / 2;
+    // the live value as a bead on a string from the base: (centre column, y)
+    let bead = eff.map(|e| {
+        (
+            (w * 2) as i32 / 2,
+            ((1.0 - e.clamp(0.0, 1.0)) * total as f32) as i32,
+        )
+    });
     dots(cells, rect, |px, py| {
+        if let Some((cx, ey)) = bead {
+            let (lo, hi) = (ey.min(top), ey.max(top));
+            let r2 = (px - cx).pow(2) + ((py - ey) * 2 / 3).pow(2);
+            if r2 <= 9 {
+                return Some(1.0);
+            }
+            if px == cx && py >= lo && py <= hi {
+                return Some(0.9);
+            }
+        }
         let on_edge = py >= top && py < top + 2;
         let inside = if bipolar {
             (py >= top && py < mid) || (py >= mid && py < top)

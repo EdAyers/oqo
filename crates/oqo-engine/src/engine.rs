@@ -9,15 +9,17 @@
 
 use crate::host_params::{
     BEND, BEND_RANGES, ENV_ATTACK, ENV_DECAY, ENV_RELEASE, ENV_SUSTAIN, GLIDE, HOST_PARAMS, KEY,
-    MODE, MODE_LEGATO, MODE_POLY, SCALE, TEMPO, VOICES, defaults_norm, song_scale,
+    MODE, MODE_LEGATO, MODE_POLY, MODS, SCALE, TEMPO, VOICES, defaults_norm, mod_depth, mod_target,
+    song_scale,
 };
 use crate::params::ParamSet;
 use crate::shared::{HOST_OFFSET, PARAM_CELL, SEQ_CELL, Shared};
+use crate::targets::{Modules, targets};
 use oqo_module::{
     ActionEvent, ActionPhase, Command, EnvBlock, EnvPolicy, EventSink, HostTelemetry, InitCtx,
-    Kind, MAX_BLOCK, MAX_TEL_VOICES, ModuleDesc, ModuleEntry, ModuleInstance, NoteEvent, NoteId,
-    NoteMsg, ProcessCtx, Ramp, Reply, Scale, Sequencer, Slot, Stereo, Telemetry, Transport, Voice,
-    VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
+    Kind, MAX_BLOCK, MAX_TEL_VOICES, Modulator, ModuleDesc, ModuleEntry, ModuleInstance, NoteEvent,
+    NoteId, NoteMsg, ProcessCtx, Ramp, Reply, Scale, Sequencer, Slot, Stereo, Telemetry, Transport,
+    Voice, VoiceCtx, VoiceStart, VoiceStatus, VoiceTel,
 };
 use std::sync::Arc;
 
@@ -169,11 +171,25 @@ const IDLE: Slot_ = Slot_ {
 /// One sequencer slot: the module, its params (same host machinery as the
 /// instrument's) and its latest telemetry snapshot.
 struct SeqSlot {
-    #[allow(dead_code)]
     desc: &'static ModuleDesc,
     seq: Box<dyn Sequencer>,
     params: ParamSet,
     tel: Telemetry,
+}
+
+/// One modulator slot: the module, its own params (modulatable by a higher slot) and
+/// its latest value and telemetry. Evaluated once per 64-frame cell, only while it
+/// has a target.
+struct ModSlot {
+    desc: &'static ModuleDesc,
+    m: Box<dyn Modulator>,
+    params: ParamSet,
+    tel: Telemetry,
+    /// What the modulator returned in the latest cell it ran (`-1..=1`).
+    value: f32,
+    /// Clicks that arrived since the last cell start; delivered with the next one.
+    actions: [ActionEvent; ACTIONS],
+    n_actions: usize,
 }
 
 pub struct Engine {
@@ -204,6 +220,9 @@ pub struct Engine {
     anchor_pos: u64,
     anchor_beat: f64,
     seqs: [Option<SeqSlot>; SEQ_SLOTS],
+    mods: [Option<ModSlot>; MODS],
+    /// Per modulator slot: what choice `k + 1` of its `TARGET` means (`targets.rs`).
+    tables: [Vec<(Slot, u16)>; MODS],
     /// Key/replay notes due this sub-block (offset 0: commands land on block starts).
     keys: [NoteEvent; CHAIN],
     n_keys: usize,
@@ -281,6 +300,8 @@ impl Engine {
             anchor_pos: 0,
             anchor_beat: 0.0,
             seqs: [None, None],
+            mods: [None, None, None],
+            tables: [Vec::new(), Vec::new(), Vec::new()],
             keys: [NO_EVENT; CHAIN],
             n_keys: 0,
             actions: [[NO_ACTION; ACTIONS]; SEQ_SLOTS],
@@ -340,7 +361,64 @@ impl Engine {
             params: ParamSet::new(entry.desc.params),
             tel: Telemetry::default(),
         });
+        self.rebuild_tables();
         Ok(())
+    }
+
+    /// Puts a modulator module in slot 0..3. Control thread, before the engine runs. It
+    /// stays dormant (not even evaluated) until its `TARGET` host param is not OFF.
+    pub fn set_modulator(
+        &mut self,
+        slot: usize,
+        entry: &ModuleEntry,
+        seed: u64,
+    ) -> Result<(), String> {
+        entry.desc.validate()?;
+        if slot >= MODS || !matches!(entry.desc.kind, Kind::Modulator { .. }) {
+            return Err(format!(
+                "{}: not a modulator, or slot {slot} is not 0..{MODS}",
+                entry.desc.id
+            ));
+        }
+        let ModuleInstance::Modulator(m) = (entry.create)(&InitCtx {
+            sample_rate: self.sr,
+            seed: seed.wrapping_add(0xD1B5_4A32_D192_ED03u64.wrapping_mul(slot as u64 + 1)),
+        }) else {
+            return Err(format!(
+                "{}: create() did not return a modulator",
+                entry.desc.id
+            ));
+        };
+        self.mods[slot] = Some(ModSlot {
+            desc: entry.desc,
+            m,
+            params: ParamSet::new(entry.desc.params),
+            tel: Telemetry::default(),
+            value: 0.0,
+            actions: [NO_ACTION; ACTIONS],
+            n_actions: 0,
+        });
+        self.rebuild_tables();
+        Ok(())
+    }
+
+    /// The target table of modulator slot `j` (the same one `oqo::session` builds).
+    fn rebuild_tables(&mut self) {
+        let m = Modules {
+            inst: self.desc,
+            seqs: [
+                self.seqs[0].as_ref().map(|s| s.desc),
+                self.seqs[1].as_ref().map(|s| s.desc),
+            ],
+            mods: [
+                self.mods[0].as_ref().map(|s| s.desc),
+                self.mods[1].as_ref().map(|s| s.desc),
+                self.mods[2].as_ref().map(|s| s.desc),
+            ],
+        };
+        for (j, table) in self.tables.iter_mut().enumerate() {
+            *table = targets(&m, j).iter().map(|t| (t.slot, t.param)).collect();
+        }
     }
 
     /// Records every note event handed to the instrument (absolute sample, message)
@@ -386,6 +464,44 @@ impl Engine {
     /// (offline replay) consume only up to a multiple of 64 before pushing; a live
     /// 64-frame callback is always aligned.
     pub fn push_command(&mut self, cmd: Command) {
+        if let Command::SetMod {
+            track: 0,
+            slot,
+            target,
+            depth,
+        } = cmd
+        {
+            // sugar over the two host params that hold the routing
+            let j = slot as usize;
+            if j >= MODS {
+                self.dropped_cmds += 1;
+                return;
+            }
+            let choice = target.map_or(0, |a| {
+                self.tables[j]
+                    .iter()
+                    .position(|&(s, p)| s == a.slot && p == a.param)
+                    .map_or(0, |i| i + 1)
+            });
+            let (t, d) = (mod_target(j), mod_depth(j));
+            self.queue(
+                None,
+                Ev::SetParam {
+                    slot: Slot::Host,
+                    param: t as u16,
+                    norm: HOST_PARAMS[t].to_norm(choice as f32),
+                },
+            );
+            self.queue(
+                None,
+                Ev::SetParam {
+                    slot: Slot::Host,
+                    param: d as u16,
+                    norm: HOST_PARAMS[d].to_norm(depth),
+                },
+            );
+            return;
+        }
         let (at, ev) = match cmd {
             Command::SetParam { addr, norm, at } if addr.track == 0 => (
                 at,
@@ -404,12 +520,16 @@ impl Engine {
             } => (at, Ev::Action { slot, phase }),
             Command::SetScale(s) => (None, Ev::Scale(s)),
             Command::SetTempo { bpm } => (None, Ev::Tempo(bpm)),
-            // Swap and SetMod arrive with M5/M6; other tracks do not exist yet.
+            // Swap arrives with M6; other tracks do not exist yet.
             _ => {
                 self.dropped_cmds += 1;
                 return;
             }
         };
+        self.queue(at, ev);
+    }
+
+    fn queue(&mut self, at: Option<u64>, ev: Ev) {
         if self.n_pending == PENDING {
             self.dropped_cmds += 1;
             return;
@@ -475,6 +595,10 @@ impl Engine {
                     Some(Some(s)) => s.params.set_norm(param as usize, norm),
                     _ => self.dropped_cmds += 1,
                 },
+                Slot::Modulator(i) => match self.mods.get_mut(i as usize) {
+                    Some(Some(s)) => s.params.set_norm(param as usize, norm),
+                    _ => self.dropped_cmds += 1,
+                },
                 _ => self.dropped_cmds += 1,
             },
             // notes enter the sequencer chain; the instrument gets what comes out
@@ -487,6 +611,16 @@ impl Engine {
                 }
             }
             Ev::Action { slot, phase } => {
+                if let Slot::Modulator(i) = slot
+                    && let Some(Some(m)) = self.mods.get_mut(i as usize)
+                {
+                    if m.n_actions < ACTIONS {
+                        m.actions[m.n_actions] = ActionEvent { offset: 0, phase };
+                        m.n_actions += 1;
+                    } else {
+                        self.dropped_cmds += 1;
+                    }
+                }
                 if let Slot::Sequencer(i) = slot
                     && let Some(n) = self.n_actions.get_mut(i as usize)
                 {
@@ -850,6 +984,11 @@ impl Engine {
         }
         self.pending.copy_within(fired..self.n_pending, 0);
         self.n_pending -= fired;
+        // every cell starts a render_block: modulators run once per cell, on the global
+        // grid, so what they add does not depend on how commands cut the blocks
+        if self.pos.is_multiple_of(MAX_BLOCK as u64) {
+            self.run_mods();
+        }
 
         let grid_end = (self.pos / MAX_BLOCK as u64 + 1) * MAX_BLOCK as u64;
         let end = if self.n_pending > 0 {
@@ -871,6 +1010,85 @@ impl Engine {
             self.dispatch(*ev);
         }
         self.render_until(end);
+    }
+
+    /// Evaluates the modulators for the cell that starts at `pos`: highest slot first
+    /// (so it can move the params of a lower one before that one runs), each with a
+    /// target adds `depth x value` (normalised units) to its target param. The params
+    /// then smooth the base and apply it (clamp, or wrap for cyclic) in `advance`.
+    fn run_mods(&mut self) {
+        if self.mods.iter().all(Option::is_none) {
+            return;
+        }
+        self.inst.clear_modulation();
+        self.host.clear_modulation();
+        for s in self.seqs.iter_mut().flatten() {
+            s.params.clear_modulation();
+        }
+        for m in self.mods.iter_mut().flatten() {
+            m.params.clear_modulation();
+        }
+        let tp = Transport {
+            sample_pos: self.pos,
+            beat: self.beat_at(self.pos),
+            tempo_bpm: self.tempo,
+            playing: true,
+            beats_per_bar: 4,
+        };
+        let (scale, sr) = (self.scale, self.sr);
+        for j in (0..MODS).rev() {
+            let choice = self.stepped(mod_target(j));
+            let target = choice
+                .checked_sub(1)
+                .and_then(|k| self.tables[j].get(k).copied());
+            let depth = HOST_PARAMS[mod_depth(j)].to_plain(self.host.base(mod_depth(j)));
+            let Some(ms) = self.mods[j].as_mut() else {
+                continue;
+            };
+            ms.params.advance(MAX_BLOCK, sr);
+            ms.params.slice(0, MAX_BLOCK, MAX_BLOCK);
+            let n = std::mem::take(&mut ms.n_actions);
+            let Some((slot, param)) = target else {
+                ms.value = 0.0;
+                continue;
+            };
+            let ctx = ProcessCtx {
+                frames: MAX_BLOCK,
+                sample_rate: sr,
+                transport: &tp,
+                scale: &scale,
+            };
+            let v = ms.m.process(
+                &ctx,
+                &ms.params.block(),
+                &[],
+                None,
+                &ms.actions[..n],
+                &mut ms.tel,
+            );
+            let v = if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            ms.value = v;
+            match slot {
+                Slot::Instrument => self.inst.add_modulation(param as usize, depth * v),
+                Slot::Host => self.host.add_modulation(param as usize, depth * v),
+                Slot::Sequencer(i) => {
+                    if let Some(Some(s)) = self.seqs.get_mut(i as usize) {
+                        s.params.add_modulation(param as usize, depth * v);
+                    }
+                }
+                Slot::Modulator(i) => {
+                    // only a lower slot is ever in the table: it has not run yet
+                    if let Some(Some(m)) = self.mods.get_mut(i as usize) {
+                        m.params.add_modulation(param as usize, depth * v);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Renders the instrument up to absolute sample `target`, cutting at the
@@ -1087,6 +1305,19 @@ impl Engine {
                 self.shared.seq_params[i].write(&q);
             }
         }
+        let mut values = [0.0f32; 4];
+        for (i, slot) in self.mods.iter().enumerate() {
+            if let Some(sl) = slot {
+                self.shared.modu[i].write(&sl.tel.words);
+                let mut q = [0.0f32; SEQ_CELL];
+                for (k, v) in q.iter_mut().enumerate().take(sl.params.len()) {
+                    *v = sl.params.plain(k);
+                }
+                self.shared.mod_params[i].write(&q);
+                values[i] = sl.value;
+            }
+        }
+        self.shared.mod_values.write(&values);
     }
 
     /// `Transport` as modules see it (sequencers arrive with M4).

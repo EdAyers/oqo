@@ -6,6 +6,7 @@ pub mod demo;
 pub mod frames;
 pub mod host_stage;
 pub mod live;
+pub mod picker;
 pub mod replay;
 pub mod session;
 pub mod ui;
@@ -28,6 +29,11 @@ pub const TRACK_SEED: u64 = 1;
 pub struct Track {
     pub inst: &'static ModuleEntry,
     pub seqs: [Option<&'static ModuleEntry>; 2],
+    /// The three modulator slots; `None` = no module there. A filled slot stays dormant
+    /// (not evaluated, no pages) until the shortcut or the picker aims it.
+    pub mods: [Option<&'static ModuleEntry>; 3],
+    /// How the target picker starts (the grave key toggles it live).
+    pub picker: session::PickerMode,
 }
 
 impl Track {
@@ -35,6 +41,8 @@ impl Track {
         Track {
             inst,
             seqs: [None, None],
+            mods: [None; 3],
+            picker: session::PickerMode::Map,
         }
     }
 
@@ -46,11 +54,25 @@ impl Track {
         Track {
             inst,
             seqs: [shape, play],
+            mods: [None; 3],
+            picker: session::PickerMode::Map,
         }
     }
 
+    /// The same track with modulators in its three slots.
+    pub fn with_mods(mut self, mods: [Option<&'static ModuleEntry>; 3]) -> Self {
+        self.mods = mods;
+        self
+    }
+
     pub fn session(&self) -> session::Session {
-        session::Session::with_sequencers(self.inst.desc, self.seqs.map(|s| s.map(|e| e.desc)))
+        let mut s = session::Session::with_track(
+            self.inst.desc,
+            self.seqs.map(|s| s.map(|e| e.desc)),
+            self.mods.map(|s| s.map(|e| e.desc)),
+        );
+        s.picker_mode = self.picker;
+        s
     }
 
     pub fn engine(&self, sample_rate: f32) -> Result<(Engine, Arc<Shared>), String> {
@@ -60,6 +82,11 @@ impl Track {
                 e.set_sequencer(i, s, TRACK_SEED)?;
             }
         }
+        for (i, m) in self.mods.iter().enumerate() {
+            if let Some(m) = m {
+                e.set_modulator(i, m, TRACK_SEED)?;
+            }
+        }
         Ok((e, shared))
     }
 
@@ -67,6 +94,7 @@ impl Track {
         ui::Views {
             inst: (self.inst.view)(),
             seq: self.seqs.map(|s| s.map(|e| (e.view)())),
+            mods: self.mods.map(|s| s.map(|e| (e.view)())),
         }
     }
 }

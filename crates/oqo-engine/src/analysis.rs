@@ -113,3 +113,52 @@ pub fn brightness(x: &[f32]) -> f32 {
     let e: f32 = x.iter().map(|v| v * v).sum();
     (d / e.max(1e-12)).sqrt()
 }
+
+/// `brightness` over windows of `win_s` every `hop_s`: how the colour of a sound moves
+/// (a filter sweep shows up as a wave in this series). Returns the series and its rate in Hz.
+pub fn brightness_series(x: &[f32], sr: u32, hop_s: f32, win_s: f32) -> (Vec<f32>, f32) {
+    let hop = ((hop_s * sr as f32) as usize).max(1);
+    let win = ((win_s * sr as f32) as usize).max(8);
+    let v = (0..)
+        .map(|k| k * hop)
+        .take_while(|s| s + win <= x.len())
+        .map(|s| brightness(&x[s..s + win]))
+        .collect();
+    (v, sr as f32 / hop as f32)
+}
+
+/// The strongest periodic component of `series` (sampled at `rate` Hz) between `lo` and
+/// `hi` Hz, found by a fine DFT scan: `(frequency, share)`, where `share` is that
+/// component's power over the power of everything in the scan (1.0 = a pure wave).
+pub fn dominant_rate(series: &[f32], rate: f32, lo: f32, hi: f32) -> (f32, f32) {
+    let n = series.len().max(1);
+    let mean = series.iter().sum::<f32>() / n as f32;
+    let power = |f: f32| {
+        let (mut re, mut im) = (0.0f64, 0.0f64);
+        for (i, &v) in series.iter().enumerate() {
+            let a = std::f64::consts::TAU * f as f64 * i as f64 / rate as f64;
+            // a Hann window keeps the other components out of the scan
+            let w = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos();
+            re += (v - mean) as f64 * w * a.cos();
+            im += (v - mean) as f64 * w * a.sin();
+        }
+        re * re + im * im
+    };
+    let steps = ((hi - lo) / 0.02).max(1.0) as usize;
+    let (mut best, mut best_p, mut total) = (lo, 0.0f64, 0.0f64);
+    for k in 0..=steps {
+        let f = lo + (hi - lo) * k as f32 / steps as f32;
+        let p = power(f);
+        total += p;
+        if p > best_p {
+            (best, best_p) = (f, p);
+        }
+    }
+    // share of the peak's neighbourhood (±0.3 Hz) in the whole scan
+    let near: f64 = (0..=steps)
+        .map(|k| lo + (hi - lo) * k as f32 / steps as f32)
+        .filter(|f| (f - best).abs() <= 0.3)
+        .map(power)
+        .sum();
+    (best, (near / total.max(1e-30)) as f32)
+}

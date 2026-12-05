@@ -4,6 +4,8 @@
 //!   just run --fullscreen            fullscreen
 //!   flags: --module <id> (any registered module, default saw; `oqo modules` lists them)
 //!          --shape <id> --play <id> (sequencers before the instrument: keys > shape > play > instrument; e.g. --shape chord --play arp)
+//!          --mod1 <id> --mod2 <id> --mod3 <id> (modulator slots, default lfo in all three; --no-mod empties them)
+//!          --picker map|list (the modulation target picker; the grave key toggles it live)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
 //!   oqo synth <out.jsonl> [--seq]    write the deterministic demo session (the test fixture); --seq: the chord > arp one
@@ -125,7 +127,35 @@ fn pick_track(a: &mut Args) -> Result<oqo::Track, String> {
     };
     let shape = seq("--shape")?;
     let play = seq("--play")?;
-    Ok(oqo::Track::with_seqs(inst, shape, play))
+    let no_mod = a.flag("--no-mod");
+    let mut mods = [None; 3];
+    for (i, flag) in ["--mod1", "--mod2", "--mod3"].into_iter().enumerate() {
+        mods[i] = match a.opt::<String>(flag) {
+            None if no_mod => None,
+            None => oqo_modules::find("lfo"),
+            Some(id) => {
+                let e = oqo_modules::find(&id).ok_or_else(|| {
+                    format!(
+                        "no module {id:?}; registered: {}",
+                        oqo_modules::ids().join(", ")
+                    )
+                })?;
+                if !matches!(e.desc.kind, oqo_module::Kind::Modulator { .. }) {
+                    return Err(format!(
+                        "{id} is not a modulator, so it cannot go in {flag}"
+                    ));
+                }
+                Some(e)
+            }
+        };
+    }
+    let mut t = oqo::Track::with_seqs(inst, shape, play).with_mods(mods);
+    t.picker = match a.opt::<String>("--picker").as_deref() {
+        None | Some("map") => oqo::session::PickerMode::Map,
+        Some("list") => oqo::session::PickerMode::List,
+        Some(o) => return Err(format!("--picker is map or list, not {o:?}")),
+    };
+    Ok(t)
 }
 
 fn cmd_replay(a: &mut Args) -> Result<(), String> {

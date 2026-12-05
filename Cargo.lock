@@ -1453,6 +1453,7 @@ dependencies = [
  "oqo-io",
  "oqo-mod-arp",
  "oqo-mod-chord",
+ "oqo-mod-lfo",
  "oqo-mod-saw",
  "oqo-module",
  "oqo-modules",
@@ -1540,6 +1541,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-mod-lfo"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-mod-saw"
 version = "0.0.0"
 dependencies = [
@@ -1573,6 +1581,7 @@ dependencies = [
  "oqo-mod-arp",
  "oqo-mod-chord",
  "oqo-mod-fm",
+ "oqo-mod-lfo",
  "oqo-mod-saw",
  "oqo-module",
 ]

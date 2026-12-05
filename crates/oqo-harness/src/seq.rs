@@ -1053,6 +1053,7 @@ pub fn view(entry: &'static ModuleEntry, out_dir: Option<&Path>) -> (Check, Vec<
         let mut views = Views {
             inst: (saw().view)(),
             seq: [Some((entry.view)()), None],
+            mods: [None, None, None],
         };
         let mut scenes = Vec::new();
         for (name, session, snap) in &states {

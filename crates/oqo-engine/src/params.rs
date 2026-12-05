@@ -68,6 +68,18 @@ impl ParamSet {
         }
     }
 
+    /// Forgets all modulation (the engine re-adds it every cell).
+    pub fn clear_modulation(&mut self) {
+        self.modulation.iter_mut().for_each(|m| *m = 0.0);
+    }
+
+    /// Adds one modulator's contribution (normalised units; several modulators sum).
+    pub fn add_modulation(&mut self, i: usize, m: f32) {
+        if let Some(x) = self.modulation.get_mut(i) {
+            *x += m;
+        }
+    }
+
     /// Moves to the next sub-block of `n` frames: smooth, add modulation, map.
     /// The one-pole is evaluated over `n` frames at once (`1 - e^(-n/τ)`), so
     /// smoothing does not depend on how a stretch of audio is split.

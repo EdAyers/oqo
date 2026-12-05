@@ -46,6 +46,8 @@ pub enum Unit {
     Beats,
     /// Beats per minute, shown as `120bpm`.
     Bpm,
+    /// Angle in degrees, shown as `90deg`.
+    Degrees,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
