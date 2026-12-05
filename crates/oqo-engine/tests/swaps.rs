@@ -720,7 +720,10 @@ fn clearing_a_modulator_returns_it_and_unplugs_its_target() {
         at: None,
     });
     render(&mut e, 640, 64);
-    let target = |sh: &Shared| sh.snapshot(2, oqo_engine::host_params::HOST_PARAMS.len()).host_params[t as usize];
+    let target = |sh: &Shared| {
+        sh.snapshot(2, oqo_engine::host_params::HOST_PARAMS.len())
+            .host_params[t as usize]
+    };
     assert_eq!(target(&sh).round(), 1.0);
     e.push_command(Command::Clear {
         track: 0,
@@ -740,7 +743,10 @@ fn clearing_a_modulator_returns_it_and_unplugs_its_target() {
     // and a modulator can be put in the empty slot again
     e.push_command(swap(Slot::Modulator(0), &mod_entry(), &[], 0));
     render(&mut e, 640, 64);
-    assert!(drain(&mut e).is_empty(), "the swap into the empty slot took");
+    assert!(
+        drain(&mut e).is_empty(),
+        "the swap into the empty slot took"
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 //! Effects through the whole app path: the delay locks to the tempo (measured from the
 //! rendered audio), a modulator can aim at an effect's param from the 2D map, and the
-//! `=`/`-` keys swap modules live during a replay without losing or freeing anything.
+//! module picker swaps modules live during a replay without losing or freeing anything.
 
 use oqo::demo::Builder;
 use oqo::replay::{self, Options, Sent};
@@ -178,25 +178,31 @@ fn an_lfo_can_aim_at_the_delay_feedback_from_the_map_and_it_moves() {
 }
 
 #[test]
-fn keys_swap_modules_live_and_everything_comes_back_to_be_freed_off_the_audio_thread() {
+fn the_picker_swaps_modules_live_and_everything_comes_back_to_be_freed_off_the_audio_thread() {
     let t = Track::new(saw()).with_mods([Some(&oqo_mod_lfo::ENTRY), None, None]);
     let mut b = Builder::default();
     b.key(100.0, Key::Z, true); // a held note through all of it
-    key_ev(&mut b, 300.0, Key::Digit5); // COLOUR (empty)
-    key_ev(&mut b, 500.0, Key::Equal); // drive in
-    key_ev(&mut b, 900.0, Key::Equal); // drive -> empty
-    key_ev(&mut b, 1100.0, Key::Equal); // drive again
-    key_ev(&mut b, 1300.0, Key::Digit6); // SPACE
-    key_ev(&mut b, 1400.0, Key::Equal); // delay in
-    b.key(1450.0, Key::LeftShift, true);
-    key_ev(&mut b, 1500.0, Key::Digit0); // shift+0: GLUE
-    b.key(1550.0, Key::LeftShift, false);
-    key_ev(&mut b, 1600.0, Key::Equal); // glue in
-    key_ev(&mut b, 1800.0, Key::Digit3); // the instrument
-    key_ev(&mut b, 1900.0, Key::Equal); // saw -> fm
-    key_ev(&mut b, 2300.0, Key::Minus); // fm -> saw
-    key_ev(&mut b, 2700.0, Key::Minus); // saw -> (last instrument), wraps
-    b.key(3600.0, Key::Z, false);
+    // pick(ms, press the slot's key n times, card): rest on a card of the picker, lift
+    let pick = |b: &mut Builder, ms: f64, key: Key, presses: usize, x: f32| {
+        for i in 0..presses {
+            key_ev(b, ms + 80.0 * i as f64, key);
+        }
+        b.path(
+            ms + 80.0 * presses as f64,
+            1,
+            &[(0.0, x, 0.5), (150.0, x, 0.5)],
+        );
+    };
+    pick(&mut b, 300.0, Key::Digit5, 2, 0.75); // COLOUR (empty): drive in
+    pick(&mut b, 900.0, Key::Digit5, 1, 0.25); // drive -> empty
+    pick(&mut b, 1300.0, Key::Digit5, 2, 0.75); // drive again (empty page: press, press)
+    pick(&mut b, 1800.0, Key::Digit6, 2, 0.75); // SPACE: delay in
+    b.key(2300.0, Key::LeftShift, true);
+    pick(&mut b, 2320.0, Key::Digit0, 2, 0.75); // shift+0: GLUE in
+    b.key(2750.0, Key::LeftShift, false);
+    pick(&mut b, 2800.0, Key::Digit3, 2, 0.75); // the instrument (it is on page 3 only after a trip): saw -> fm
+    pick(&mut b, 3300.0, Key::Digit3, 1, 0.25); // fm -> saw
+    b.key(4000.0, Key::Z, false);
     b.evs.sort_by_key(|e| e.t().0);
     let run = || {
         replay::run_track(
@@ -234,6 +240,7 @@ fn keys_swap_modules_live_and_everything_comes_back_to_be_freed_off_the_audio_th
     );
     assert_eq!(swaps[4], (Slot::Instrument, "fm"));
     assert_eq!(swaps[5], (Slot::Instrument, "saw"));
+    assert_eq!(swaps.len(), 6);
     assert_eq!(clears, 1, "drive went back to empty once");
     // the engine handed back one module per module that left: drive (cleared), the saw (swapped
     // for the fm), the fm, and the instrument swapped last
@@ -277,7 +284,8 @@ fn emptying_a_slot_a_modulator_aimed_at_leaves_it_off_in_the_session_and_in_the_
     b.key(800.0, Key::Digit7, false);
     // ROUTING is where the shortcut lands: go back to the delay's page and empty the slot
     key_ev(&mut b, 1100.0, Key::Digit6); // SPACE
-    key_ev(&mut b, 1300.0, Key::Minus); // delay -> empty
+    key_ev(&mut b, 1300.0, Key::Digit6); // the key again: the module picker
+    b.path(1400.0, 2, &[(0.0, 0.25, 0.5), (150.0, 0.25, 0.5)]); // rest on EMPTY, lift
     b.key(2000.0, Key::Z, true);
     b.key(2100.0, Key::Z, false);
     b.evs.sort_by_key(|e| e.t().0);

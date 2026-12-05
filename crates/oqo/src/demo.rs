@@ -45,6 +45,43 @@ impl Builder {
         self.key(ms + hold_ms, key, false);
     }
 
+    /// One finger following `way` = `(ms after start, x, y)` waypoints (linear between them,
+    /// a frame every 8 ms), then lifting: a hover path for the module picker.
+    pub fn path(&mut self, ms: f64, id: u32, way: &[(f64, f32, f32)]) {
+        let last = way.last().map_or(0.0, |w| w.0);
+        let n = (last / FRAME_MS).round() as usize;
+        let at = |t: f64| -> (f32, f32) {
+            let k = way.iter().position(|w| w.0 >= t).unwrap_or(way.len() - 1);
+            if k == 0 {
+                return (way[0].1, way[0].2);
+            }
+            let (a, b) = (way[k - 1], way[k]);
+            let u = ((t - a.0) / (b.0 - a.0).max(1e-9)).clamp(0.0, 1.0) as f32;
+            (a.1 + (b.1 - a.1) * u, a.2 + (b.2 - a.2) * u)
+        };
+        for i in 0..=n {
+            let t = i as f64 * FRAME_MS;
+            let (x, y) = at(t);
+            let phase = if i == 0 {
+                TouchPhase::Began
+            } else {
+                TouchPhase::Touching
+            };
+            self.evs.push(InputEvent::Touch(TouchFrame {
+                t: ns(ms + t),
+                touches: vec![finger(id, phase, x, y)],
+            }));
+        }
+        let end = ms + n as f64 * FRAME_MS + FRAME_MS;
+        let (x, y) = at(last);
+        for touches in [vec![finger(id, TouchPhase::Ended, x, y)], vec![]] {
+            self.evs.push(InputEvent::Touch(TouchFrame {
+                t: ns(end),
+                touches,
+            }));
+        }
+    }
+
     /// Fingers `(id, x, y)` moving linearly from `a` to `b`, then lifting.
     pub fn drag(&mut self, ms: f64, dur_ms: f64, a: &[(u32, f32, f32)], b: &[(u32, f32, f32)]) {
         let n = (dur_ms / FRAME_MS).round().max(1.0) as usize;

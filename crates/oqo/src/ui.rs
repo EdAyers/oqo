@@ -18,7 +18,7 @@ use oqo_module::{Canvas, Kind, ParamDesc, ParamKind, Slot, Unit, View, ViewCtx};
 
 /// The hint line (must fit the window: 92 cells).
 pub const FOOTER: &str =
-    "1-0 page  shift: 4 settings 7-9 routing 0 glue  hold 7-9+strip: modulate  -/= swap tab tempo";
+    "1-0 page (again: pick module)  shift: 4 settings 7-9 routing  hold 7-9+strip: modulate";
 
 pub const STAGE: (usize, usize, usize, usize) = (2, 4, 92, 9);
 const PX: usize = 2;
@@ -388,7 +388,13 @@ fn build_inner(
                 .filter(|e| std::mem::discriminant(&e.desc.kind) == std::mem::discriminant(&kind))
                 .map(|e| e.desc.name)
                 .collect();
-            host_stage::empty_slot(&mut c, page.title, what, &names);
+            host_stage::empty_slot(
+                &mut c,
+                page.title,
+                what,
+                &names,
+                &crate::session::slot_words(page.slot).0,
+            );
         } else if let Slot::Sequencer(i) = page.slot {
             if let Some(v) = seq_views[i as usize & 1].as_mut() {
                 v.draw(&ctx, &mut c);
@@ -397,7 +403,11 @@ fn build_inner(
             let k = fx_k(page.slot);
             match (s.fx[k], fx_views[k].as_mut()) {
                 (Some(_), Some(v)) => v.draw(&ctx, &mut c),
-                _ => host_stage::empty_effect(&mut c, page.title),
+                _ => host_stage::empty_effect(
+                    &mut c,
+                    page.title,
+                    &crate::session::slot_words(page.slot).0,
+                ),
             }
         } else if let Slot::Modulator(i) = page.slot {
             // the module draws under a line the host owns: where it is aimed, how far
@@ -498,7 +508,9 @@ fn build_inner(
             None => bar_empty(&mut cells, (x0 + 1, BAR_ROW, w - 2, BAR_H)),
         }
     }
-    if s.picker.is_some() {
+    if s.slot_picker.is_some() {
+        slot_picker_overlay(&mut cells, s);
+    } else if s.picker.is_some() {
         picker_overlay(&mut cells, s, snap);
     } else {
         fingers(&mut cells, s);
@@ -687,6 +699,125 @@ fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
                 "slide a finger up/down the pad: one click per entry",
                 0.35,
             );
+        }
+    }
+}
+
+/// Word-wraps `text` to lines of at most `w` chars, at most `max` lines (the last gets cut).
+fn wrap(text: &str, w: usize, max: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(l) if l.chars().count() + 1 + word.chars().count() <= w => {
+                l.push(' ');
+                l.push_str(word);
+            }
+            _ => lines.push(word.to_string()),
+        }
+    }
+    lines.truncate(max);
+    lines
+}
+
+/// What an EMPTY card says for a slot.
+fn empty_words(slot: Slot) -> &'static str {
+    match slot {
+        Slot::Sequencer(_) => "Nothing here: notes pass straight through.",
+        Slot::Modulator(_) => "No modulator: this slot does nothing.",
+        _ => "Nothing here: the sound goes through untouched (bypass).",
+    }
+}
+
+/// The module picker over the stage and the strips (rows 4-22): one card per module that
+/// fits the slot, laid out as the pad is (absolute), the hovered card boxed, the module
+/// that was there marked, the one you are hearing marked.
+fn slot_picker_overlay(cells: &mut [Cell], s: &Session) {
+    let Some(sp) = s.slot_picker.as_ref() else {
+        return;
+    };
+    let (top, bottom) = (4usize, 22usize);
+    // (the strips' value row goes too: the cards cover everything between header and keys)
+    for y in top..=VALUE_ROW {
+        for x in PX..PX + PW {
+            cells[y * COLS + x] = Cell::default();
+        }
+    }
+    let (key, name, noun) = crate::session::slot_words(sp.slot);
+    put(cells, PX, top, &format!("{key} {name}: pick {noun}"), 1.0);
+    let hint = format!("slide to hear   lift: keep   esc or {key}: put it back");
+    put(cells, PX + PW - hint.chars().count(), top, &hint, 0.4);
+    let card_name = |i: usize| sp.entries[i].map_or("EMPTY", |e| e.desc.name);
+    let state = if sp.loaded == sp.orig {
+        format!("now {}", card_name(sp.orig))
+    } else {
+        format!(
+            "was {}, hearing {}",
+            card_name(sp.orig),
+            card_name(sp.loaded)
+        )
+    };
+    put(cells, PX, top + 1, &state, 0.55);
+
+    let (cols, rows) = crate::picker::grid(sp.entries.len());
+    let y0 = top + 3;
+    let ch = (bottom + 1 - y0) / rows;
+    let cw = PW / cols;
+    for (i, e) in sp.entries.iter().enumerate() {
+        let (cx, cy) = (PX + (i % cols) * cw, y0 + (i / cols) * ch);
+        let hot = i == sp.hover;
+        let (text_lv, dim_lv) = if hot { (1.0, 0.7) } else { (0.6, 0.35) };
+        // the card's box, in dots: bright for the hovered card
+        let (x0, x1) = ((cx * 2 + 1) as i32, ((cx + cw) * 2 - 2) as i32);
+        let (y_top, y_bot) = ((cy * 4 + 1) as i32, ((cy + ch) * 4 - 3) as i32);
+        let edge = if hot { 0.9 } else { 0.18 };
+        for x in x0..=x1 {
+            set_dot(cells, x, y_top, edge);
+            set_dot(cells, x, y_bot, edge);
+        }
+        for y in y_top..=y_bot {
+            set_dot(cells, x0, y, edge);
+            set_dot(cells, x1, y, edge);
+        }
+        let w = cw.saturating_sub(4);
+        let mut row = cy + 1;
+        let title = e.map_or("EMPTY", |e| e.desc.name);
+        put(cells, cx + 2, row, title, text_lv);
+        let tag = if i == sp.loaded && i != sp.orig {
+            Some("hearing")
+        } else if i == sp.orig {
+            Some(if sp.loaded == sp.orig { "now" } else { "was" })
+        } else {
+            None
+        };
+        if let Some(tag) = tag {
+            let t = format!("[{tag}]");
+            put(cells, cx + cw - 2 - t.chars().count(), row, &t, text_lv);
+        }
+        row += 2;
+        let about = e.map_or(empty_words(sp.slot), |e| e.desc.about);
+        for l in wrap(about, w, 3) {
+            put(cells, cx + 2, row, &l, text_lv);
+            row += 1;
+        }
+        if let Some(e) = e {
+            // the four knobs, as the strips will label them
+            let names: Vec<&str> = e.desc.params.iter().map(|p| p.name).collect();
+            row += 1;
+            for l in wrap(&names.join("  "), w, 2) {
+                if row < cy + ch - 1 {
+                    put(cells, cx + 2, row, &l, dim_lv);
+                }
+                row += 1;
+            }
+        }
+    }
+    // where the finger is: the pad is absolute over the cards
+    if s.captured {
+        let (gw, gh) = ((PW * 2) as f32, (rows * ch * 4) as f32);
+        for t in s.touches.iter().take(1) {
+            let cx = (PX * 2) as f32 + t.x * gw;
+            let cy = (y0 * 4) as f32 + (1.0 - t.y) * gh;
+            ring(cells, cx, cy, t.pressure, 0.8, false);
         }
     }
 }

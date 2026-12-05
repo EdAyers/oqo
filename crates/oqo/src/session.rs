@@ -219,6 +219,19 @@ pub fn digit(k: Key) -> Option<u8> {
     })
 }
 
+/// The slot a number key stands for (inverse of [`slot_key`]).
+fn number_slot(n: u8, shift: bool) -> Option<Slot> {
+    Some(match n {
+        1 | 2 => Slot::Sequencer(n - 1),
+        3 => Slot::Instrument,
+        5 => Slot::Colour,
+        6 => Slot::Space,
+        7..=9 => Slot::Modulator(n - 7),
+        0 if shift => Slot::Master,
+        _ => return None,
+    })
+}
+
 fn fx_i(slot: Slot) -> usize {
     match slot {
         Slot::Colour => 0,
@@ -234,6 +247,10 @@ enum Role {
     Strip,
     Assign,
     Picker,
+    /// Steering the module picker ([`SlotPicker`]).
+    Module,
+    /// A finger that must do nothing (a second finger while the module picker is open).
+    Dead,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -261,6 +278,95 @@ pub struct Picker {
     finger: u32,
     /// List mode: position in `0..=table.len()` (fractional between clicks).
     acc: f32,
+}
+
+/// A finger must rest this long on a card before the module is swapped in to be heard
+/// (milliseconds). Sweeping across cards loads nothing; each load builds a module and
+/// fades 20 ms, so this is also what keeps rapid hovering from piling them up.
+pub const DWELL_MS: u64 = 60;
+/// No two swaps of a slot closer than this: the engine cuts a crossfade short when the
+/// next swap arrives, which is a click unless the fade (`SWAP_FADE_MS`) has finished.
+pub const SWAP_GAP_MS: u64 = 25;
+const _: () = assert!(SWAP_GAP_MS as f32 > oqo_engine::engine::SWAP_FADE_MS);
+
+/// The module picker: the cards of every module that fits one slot (plus EMPTY where the
+/// slot may be empty) laid out on the stage, the pad absolute over them. Hovering a card
+/// (after [`DWELL_MS`]) swaps that module in live so you hear it; lifting keeps it, Esc or
+/// the slot's number key again puts the original back, params and all.
+#[derive(Clone)]
+pub struct SlotPicker {
+    pub slot: Slot,
+    /// `None` = EMPTY (bypass / no module).
+    pub entries: Vec<Option<&'static ModuleEntry>>,
+    /// The card under the finger.
+    pub hover: usize,
+    /// The card whose module is loaded right now (what you hear).
+    pub loaded: usize,
+    /// The card of the module that was there when the picker opened.
+    pub orig: usize,
+    finger: Option<u32>,
+    hover_since: Nanos,
+    last_swap: Option<Nanos>,
+    orig_desc: Option<&'static ModuleDesc>,
+    orig_norm: Vec<f32>,
+    orig_mods: Modules<'static>,
+    /// Each modulator's TARGET choice when the picker opened.
+    targets: [usize; MODS],
+}
+
+/// The modules that can go in `slot`, in registry order; EMPTY first where the slot may be
+/// empty (everything but the instrument).
+pub fn slot_entries(slot: Slot) -> Vec<Option<&'static ModuleEntry>> {
+    let fits = |e: &&ModuleEntry| match (slot, e.desc.kind) {
+        (Slot::Instrument, Kind::Voiced { .. }) => true,
+        (Slot::Sequencer(_), Kind::Sequencer) => true,
+        (Slot::Modulator(_), Kind::Modulator { .. }) => true,
+        (Slot::Colour, Kind::Effect { slot: s }) => s == EffectSlot::Colour,
+        (Slot::Space, Kind::Effect { slot: s }) => s == EffectSlot::Space,
+        (Slot::Master, Kind::Effect { slot: s }) => s == EffectSlot::Glue,
+        _ => false,
+    };
+    let mut v: Vec<Option<&'static ModuleEntry>> = Vec::new();
+    if slot != Slot::Instrument {
+        v.push(None);
+    }
+    v.extend(oqo_modules::REGISTRY.iter().copied().filter(fits).map(Some));
+    v
+}
+
+/// The number key of a slot's page (`true` = with shift), `None` for slots without one.
+pub fn slot_key(slot: Slot) -> Option<(u8, bool)> {
+    Some(match slot {
+        Slot::Sequencer(i) if i < 2 => (1 + i, false),
+        Slot::Instrument => (3, false),
+        Slot::Colour => (5, false),
+        Slot::Space => (6, false),
+        Slot::Modulator(i) if (i as usize) < MODS => (7 + i, false),
+        Slot::Master => (0, true),
+        _ => return None,
+    })
+}
+
+/// The picker header's words for a slot: its name and what it takes ("5 COLOUR: pick an
+/// effect").
+pub fn slot_words(slot: Slot) -> (String, &'static str, &'static str) {
+    let (n, shift) = slot_key(slot).unwrap_or((0, false));
+    let key = if shift {
+        format!("shift+{n}")
+    } else {
+        n.to_string()
+    };
+    let (name, noun) = match slot {
+        Slot::Instrument => ("SOUND", "an instrument"),
+        Slot::Sequencer(0) => ("SHAPE", "a sequencer"),
+        Slot::Sequencer(_) => ("PLAY", "a sequencer"),
+        Slot::Colour => ("COLOUR", "an effect"),
+        Slot::Space => ("SPACE", "an effect"),
+        Slot::Master => ("GLUE", "an effect"),
+        Slot::Modulator(i) => (MOD_EMPTY[(i as usize).min(MODS - 1)], "a modulator"),
+        _ => ("", ""),
+    };
+    (key, name, noun)
 }
 
 /// Held keys → note ids, so key-up releases exactly the note that key started.
@@ -297,6 +403,8 @@ pub struct Session {
     /// What each modulator's TARGET choices mean (the engine builds the same tables).
     pub tables: [Vec<Target>; MODS],
     pub picker: Option<Picker>,
+    /// The module picker, while it is open.
+    pub slot_picker: Option<SlotPicker>,
     pub picker_mode: PickerMode,
     rng: u64,
     sent: Vec<f32>,
@@ -381,6 +489,7 @@ impl Session {
             mod_on: [false; MODS],
             tables: std::array::from_fn(|j| targets(&m, j)),
             picker: None,
+            slot_picker: None,
             picker_mode: PickerMode::Map,
             rng: 0x2545_F491_4F6C_DD1D,
             mod_sent: mod_norm.clone(),
@@ -630,6 +739,20 @@ impl Session {
             self.note_off(key, out);
             return;
         }
+        if let (Some(n), Some(sp)) = (digit(key), self.slot_picker.as_ref())
+            && !self.cmd_held()
+        {
+            // a number key while the module picker is open: its own key cancels (5 then 5
+            // then 5 = open, close); any other key cancels and goes where it goes
+            let same = slot_key(sp.slot) == Some((n, self.shift()));
+            self.close_slot_picker(false, out);
+            if same {
+                if (7..=9).contains(&n) {
+                    self.mod_used[(n - 7) as usize] = true; // its release must not turn the page
+                }
+                return;
+            }
+        }
         match key {
             Key::LeftCommand | Key::RightCommand => {
                 // macOS swallows key-ups while cmd is held: don't leave notes hanging
@@ -639,6 +762,7 @@ impl Session {
                 self.quit = true;
                 self.release_all(out);
             }
+            Key::Escape if self.slot_picker.is_some() => self.close_slot_picker(false, out),
             Key::Escape => {
                 self.captured = !self.captured;
                 self.fingers.clear();
@@ -661,8 +785,6 @@ impl Session {
                     None => ring[n - 1],
                 };
             }
-            Key::Equal if !self.cmd_held() => self.cycle(1, out),
-            Key::Minus if !self.cmd_held() => self.cycle(-1, out),
             k if !self.cmd_held() && digit(k).is_some() => self.number_down(digit(k).unwrap_or(0)),
             Key::Space if self.picker.is_some() => self.pick_random(out),
             Key::Grave => {
@@ -873,6 +995,7 @@ impl Session {
         if !self.captured {
             self.fingers.clear();
             self.picker = None;
+            self.close_slot_picker(false, out);
             return;
         }
         let live: Vec<Touch> = self.touches.clone();
@@ -884,6 +1007,23 @@ impl Session {
                     next.push(Finger { last_y: t.y, ..k });
                     continue;
                 }
+                Some(k) if k.role == Role::Dead => {
+                    next.push(k);
+                    continue;
+                }
+                Some(k) if k.role == Role::Module => {
+                    // a finger whose picker is gone (Esc, a key) does nothing from then on
+                    let mine = self.slot_picker.as_ref().and_then(|p| p.finger) == Some(k.id);
+                    if mine {
+                        self.slot_picker_move(t, out);
+                    }
+                    next.push(Finger {
+                        last_y: t.y,
+                        role: if mine { Role::Module } else { Role::Dead },
+                        ..k
+                    });
+                    continue;
+                }
                 Some(k) if k.role == Role::Picker => {
                     self.picker_move(t, k.last_y, out);
                     next.push(Finger { last_y: t.y, ..k });
@@ -891,6 +1031,37 @@ impl Session {
                 }
                 Some(_) => {}
                 None => {
+                    let pg = *self.page();
+                    let blank = is_blank(&pg) && slot_key(pg.slot).is_some();
+                    if self.slot_picker.is_none() && blank {
+                        // touching an empty slot's page opens its module picker
+                        self.open_slot_picker(pg.slot, Some(t));
+                    } else if let Some(sp) = self.slot_picker.as_mut() {
+                        // the first contact after a key opened it steers; others do nothing
+                        if sp.finger.is_none() {
+                            sp.finger = Some(t.id);
+                        } else if sp.finger != Some(t.id) {
+                            next.push(Finger {
+                                id: t.id,
+                                slot: pg.slot,
+                                param: 0,
+                                last_y: t.y,
+                                role: Role::Dead,
+                            });
+                            continue;
+                        }
+                    }
+                    if self.slot_picker.as_ref().and_then(|p| p.finger) == Some(t.id) {
+                        self.slot_picker_move(t, out);
+                        next.push(Finger {
+                            id: t.id,
+                            slot: pg.slot,
+                            param: 0,
+                            last_y: t.y,
+                            role: Role::Module,
+                        });
+                        continue;
+                    }
                     // a new finger on a strip: the modulation shortcut, or the picker
                     let z = ((t.x * STRIPS as f32) as usize).min(STRIPS - 1);
                     let pg = *self.page();
@@ -976,6 +1147,13 @@ impl Session {
                 role: Role::Strip,
             });
         }
+        // lifting the module picker's finger keeps the card it was on
+        if let Some(f) = self.slot_picker.as_ref().and_then(|p| p.finger)
+            && !next.iter().any(|k| k.id == f && k.role == Role::Module)
+        {
+            self.fingers = next.clone();
+            self.close_slot_picker(true, out);
+        }
         // lifting the picker's finger closes it: the target it was on is the choice
         if let Some(pk) = self.picker
             && !next
@@ -1028,6 +1206,13 @@ impl Session {
         let Some(&first) = set.first() else {
             return;
         };
+        // the key again, on the slot's last page: pick its module
+        if let Some(slot) = number_slot(n, self.shift())
+            && set.last() == Some(&self.page)
+        {
+            self.open_slot_picker(slot, None);
+            return;
+        }
         self.page = match set.iter().position(|&i| i == self.page) {
             Some(k) => set[(k + 1) % set.len()],
             None => first,
@@ -1053,50 +1238,6 @@ impl Session {
         }
     }
 
-    /// The slot the current page belongs to (ENV is the instrument's); `None` on SONG,
-    /// SETTINGS and ROUTING.
-    fn page_slot(&self) -> Option<Slot> {
-        let pg = &self.pages[self.page];
-        match pg.slot {
-            Slot::Host if is_env(pg) => Some(Slot::Instrument),
-            Slot::Host => None,
-            Slot::Sequencer(_) | Slot::Modulator(_) if is_blank(pg) => None, // the picker's (M7)
-            s => Some(s),
-        }
-    }
-
-    /// `=` / `-`: the module in the current page's slot becomes the next / previous one
-    /// that fits it. Instruments, sequencers and modulators cycle among their own kind;
-    /// effects cycle through the effects for the slot with empty (bypass) first.
-    fn cycle(&mut self, dir: i32, out: &mut Vec<Command>) {
-        let Some(slot) = self.page_slot() else {
-            return;
-        };
-        let fits = |e: &&ModuleEntry| match (slot, e.desc.kind) {
-            (Slot::Instrument, Kind::Voiced { .. }) => true,
-            (Slot::Sequencer(_), Kind::Sequencer) => true,
-            (Slot::Modulator(_), Kind::Modulator { .. }) => true,
-            (Slot::Colour, Kind::Effect { slot: s }) => s == EffectSlot::Colour,
-            (Slot::Space, Kind::Effect { slot: s }) => s == EffectSlot::Space,
-            (Slot::Master, Kind::Effect { slot: s }) => s == EffectSlot::Glue,
-            _ => false,
-        };
-        let mut cands: Vec<Option<&'static ModuleEntry>> = Vec::new();
-        if matches!(slot, Slot::Colour | Slot::Space | Slot::Master) {
-            cands.push(None);
-        }
-        cands.extend(oqo_modules::REGISTRY.iter().copied().filter(fits).map(Some));
-        let cur = self.modules().desc_of(slot).map(|d| d.id);
-        let at = cands
-            .iter()
-            .position(|c| c.map(|e| e.desc.id) == cur)
-            .unwrap_or(0);
-        let next = (at as i32 + dir).rem_euclid(cands.len() as i32) as usize;
-        if next != at {
-            self.swap_slot(slot, cands[next], out);
-        }
-    }
-
     /// Puts `entry` (or nothing, for an effect or sequencer slot) into `slot`: builds the
     /// module here (control thread), carries the params across by id, keeps every
     /// modulator on a target that still exists, rebuilds the pages, and sends the
@@ -1107,19 +1248,42 @@ impl Session {
         entry: Option<&'static ModuleEntry>,
         out: &mut Vec<Command>,
     ) {
-        let old = self.modules();
-        let old_desc = old.desc_of(slot);
-        let Some(norm_old) = (match slot {
-            Slot::Instrument => Some(self.norm.clone()),
-            Slot::Sequencer(i) if i < 2 => Some(self.seq_norm[i as usize].clone()),
-            Slot::Colour | Slot::Space | Slot::Master => Some(self.fx_norm[fx_i(slot)].clone()),
-            Slot::Modulator(i) if (i as usize) < MODS => Some(self.mod_norm[i as usize].clone()),
-            _ => None,
-        }) else {
+        let Some(from) = self.slot_state(slot) else {
             return;
         };
+        self.swap_from(slot, entry, from, true, out);
+    }
+
+    /// The module in `slot` and its base params (what a swap carries across by id).
+    fn slot_state(&self, slot: Slot) -> Option<(Option<&'static ModuleDesc>, Vec<f32>)> {
+        let norm = match slot {
+            Slot::Instrument => self.norm.clone(),
+            Slot::Sequencer(i) if i < 2 => self.seq_norm[i as usize].clone(),
+            Slot::Colour | Slot::Space | Slot::Master => self.fx_norm[fx_i(slot)].clone(),
+            Slot::Modulator(i) if (i as usize) < MODS => self.mod_norm[i as usize].clone(),
+            _ => return None,
+        };
+        Some((self.modules().desc_of(slot), norm))
+    }
+
+    /// [`Session::swap_slot`] carrying the params across from `from` (a module and its
+    /// params, not necessarily the one loaded now: the picker always carries from the
+    /// original, so hovering A > B > C does not lose what A and C share). Putting back the
+    /// very module `from` describes restores its params exactly. `settle` = also drop the
+    /// fingers and the target picker (a swap by key); the module picker keeps its own.
+    fn swap_from(
+        &mut self,
+        slot: Slot,
+        entry: Option<&'static ModuleEntry>,
+        from: (Option<&'static ModuleDesc>, Vec<f32>),
+        settle: bool,
+        out: &mut Vec<Command>,
+    ) {
+        let old = self.modules();
+        let (old_desc, norm_old) = from;
         // the params of the new module: same id keeps its (plain) value
         let carried: Vec<f32> = match entry {
+            Some(e) if old_desc.is_some_and(|d| d.id == e.desc.id) => norm_old.clone(),
             Some(e) => e
                 .desc
                 .params
@@ -1184,11 +1348,19 @@ impl Session {
                 self.fx_norm[i] = carried;
             }
             Slot::Modulator(i) => {
-                if let Some(d) = new_desc {
-                    self.mods[i as usize] = Some(d);
+                let m = i as usize;
+                // a modulator put in a slot has its pages from then on; an emptied one is
+                // unplugged (the engine sets its TARGET to OFF too)
+                self.mods[m] = new_desc;
+                self.mod_on[m] = new_desc.is_some();
+                self.mod_sent[m] = carried.clone();
+                self.mod_norm[m] = carried;
+                if new_desc.is_none() {
+                    let t = mod_target(m);
+                    let off = HOST_PARAMS[t].to_norm(0.0);
+                    self.host_norm[t] = off;
+                    self.host_sent[t] = off;
                 }
-                self.mod_sent[i as usize] = carried.clone();
-                self.mod_norm[i as usize] = carried;
             }
             _ => {}
         }
@@ -1204,15 +1376,136 @@ impl Session {
                 self.host_sent[t] = q;
             }
         }
-        self.fingers.clear();
-        self.picker = None;
-        self.strip_active = [false; STRIPS];
+        if settle {
+            self.fingers.clear();
+            self.picker = None;
+            self.strip_active = [false; STRIPS];
+        }
         self.detent_at.clear();
         self.rebuild();
         // land on the slot's first page (an emptied slot is its blank page)
         if let Some(i) = self.pages.iter().position(|p| p.slot == slot) {
             self.page = i;
         }
+    }
+
+    // ------------------------------------------------------------ the module picker
+
+    /// Opens the module picker on `slot` (`finger`: the contact that opened it, if a touch
+    /// did; a key leaves the first contact to come to steer it). Does nothing while another
+    /// picker is open or for a slot that has no number key.
+    fn open_slot_picker(&mut self, slot: Slot, touch: Option<&Touch>) {
+        if self.slot_picker.is_some() || self.picker.is_some() || slot_key(slot).is_none() {
+            return;
+        }
+        let entries = slot_entries(slot);
+        let Some((desc, norm)) = self.slot_state(slot) else {
+            return;
+        };
+        let orig = entries
+            .iter()
+            .position(|e| e.map(|e| e.desc.id) == desc.map(|d| d.id))
+            .unwrap_or(0);
+        let mut sp = SlotPicker {
+            slot,
+            hover: orig,
+            loaded: orig,
+            orig,
+            finger: touch.map(|t| t.id),
+            hover_since: self.last_t,
+            last_swap: None,
+            orig_desc: desc,
+            orig_norm: norm,
+            orig_mods: self.modules(),
+            targets: std::array::from_fn(|j| self.choice(j)),
+            entries,
+        };
+        if let Some(t) = touch {
+            sp.hover = picker::grid_hit(sp.entries.len(), t.x, t.y);
+        }
+        self.slot_picker = Some(sp);
+    }
+
+    /// A finger moved over the cards: the card under it is the hover, and a hover that has
+    /// lasted [`DWELL_MS`] is loaded so it can be heard.
+    fn slot_picker_move(&mut self, t: &Touch, out: &mut Vec<Command>) {
+        let now = self.last_t;
+        let Some(sp) = self.slot_picker.as_mut() else {
+            return;
+        };
+        let h = picker::grid_hit(sp.entries.len(), t.x, t.y);
+        if h != sp.hover {
+            sp.hover = h;
+            sp.hover_since = now;
+        }
+        self.audition(false, out);
+    }
+
+    /// Loads the hovered card if it is not loaded: after the dwell (and the swap gap), or
+    /// at once with `now` (a lift) as long as the gap allows.
+    fn audition(&mut self, lift: bool, out: &mut Vec<Command>) {
+        let now = self.last_t.0;
+        let Some(sp) = self.slot_picker.as_ref() else {
+            return;
+        };
+        let ms = |a: u64| now.saturating_sub(a) / 1_000_000;
+        let gap_ok = sp.last_swap.is_none_or(|l| ms(l.0) >= SWAP_GAP_MS);
+        let dwelled = lift || ms(sp.hover_since.0) >= DWELL_MS;
+        if sp.hover != sp.loaded && dwelled && gap_ok {
+            let h = sp.hover;
+            self.load_card(h, out);
+        }
+    }
+
+    /// Swaps card `idx`'s module into the slot (params carried by id from the original's,
+    /// TARGETs derived from the original's too), and records what is loaded.
+    fn load_card(&mut self, idx: usize, out: &mut Vec<Command>) {
+        let Some(sp) = self.slot_picker.as_ref() else {
+            return;
+        };
+        let (slot, entry) = (sp.slot, sp.entries[idx]);
+        let from = (sp.orig_desc, sp.orig_norm.clone());
+        let (orig_mods, saved) = (sp.orig_mods, sp.targets);
+        self.swap_from(slot, entry, from, false, out);
+        // modulators follow their params from the *original* modules, not through whatever
+        // was hovered on the way (A > B > C must not lose what A and C share)
+        let new = self.modules();
+        for (j, &c) in saved.iter().enumerate() {
+            let want = match slot {
+                Slot::Modulator(m) if m as usize == j && entry.is_none() => 0,
+                _ => remap_choice(&orig_mods, &new, j, c),
+            };
+            if self.choice(j) != want {
+                self.set_norm(
+                    Slot::Host,
+                    mod_target(j) as u16,
+                    HOST_PARAMS[mod_target(j)].to_norm(want as f32),
+                    out,
+                );
+            }
+        }
+        if let Some(sp) = self.slot_picker.as_mut() {
+            sp.loaded = idx;
+            sp.last_swap = Some(self.last_t);
+        }
+    }
+
+    /// Closes the module picker. `keep`: the hovered card stays (a lift); otherwise the
+    /// original module is put back with its params exactly.
+    fn close_slot_picker(&mut self, keep: bool, out: &mut Vec<Command>) {
+        if self.slot_picker.is_none() {
+            return;
+        }
+        if keep {
+            // a flick that lifts within the swap gap of the last load keeps what was heard
+            self.audition(true, out);
+        } else if let Some(sp) = self.slot_picker.as_ref()
+            && sp.loaded != sp.orig
+        {
+            let o = sp.orig;
+            self.load_card(o, out);
+        }
+        self.slot_picker = None;
     }
 
     // ------------------------------------------------------------ modulation

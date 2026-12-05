@@ -15,7 +15,7 @@ fn val(hp: &[f32], i: usize) -> f32 {
 }
 
 /// An empty effect slot's stage: a sign saying so, and how to fill it.
-pub fn empty_effect(c: &mut dyn Canvas, name: &str) {
+pub fn empty_effect(c: &mut dyn Canvas, name: &str, key: &str) {
     let (w, h) = c.size();
     if w < 12 || h < 3 {
         return;
@@ -24,7 +24,7 @@ pub fn empty_effect(c: &mut dyn Canvas, name: &str) {
     c.text(
         0,
         2,
-        "press = to load the next module here, - for the previous one",
+        &format!("press {key} again, or touch the pad, to pick a module for it"),
         0.45,
     );
     // a straight wire through the slot
@@ -34,16 +34,21 @@ pub fn empty_effect(c: &mut dyn Canvas, name: &str) {
     }
 }
 
-/// An empty sequencer or modulator slot's stage: what the slot is, what can go in it (the
-/// picker, M7, is where it gets loaded).
-pub fn empty_slot(c: &mut dyn Canvas, name: &str, what: &str, can_go: &[&str]) {
+/// An empty sequencer or modulator slot's stage: what the slot is, what can go in it, and
+/// how to open the module picker.
+pub fn empty_slot(c: &mut dyn Canvas, name: &str, what: &str, can_go: &[&str], key: &str) {
     let (w, h) = c.size();
     if w < 12 || h < 4 {
         return;
     }
     c.text(0, 0, &format!("{name}: empty. {what}"), 0.7);
     c.text(0, 2, &format!("can go here: {}", can_go.join("  ")), 0.45);
-    c.text(0, 3, "(loading modules here comes with the picker)", 0.3);
+    c.text(
+        0,
+        3,
+        &format!("press {key} again, or touch the pad, to pick one"),
+        0.3,
+    );
     let (pw, ph) = (w as i32 * 2, h as i32 * 4);
     for x in 0..pw {
         c.dot(x, ph / 2, 0.25);

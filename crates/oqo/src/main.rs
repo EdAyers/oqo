@@ -448,21 +448,30 @@ fn spawn_selftest(inj: oqo_edge::window::Injector, tx: Sender<InputEvent>, secs:
             (seed >> 33) as f64 / (1u64 << 31) as f64
         };
         let mut phase_y = 0.0f32;
-        // module swaps through the window path (5, =, =, 6, =, =): the colour slot, then the
-        // space slot; with `--colour drive --space delay` that is drive out and in, delay out
-        // and in. The engine retires modules without a free and
+        // module swaps through the real picker: a slot's key twice opens it, a second synthetic
+        // finger rests on a card (id + 1, ~600 ms: it is heard, then kept when it lifts), and
+        // the strip finger waits. Colour: DRIVE in, then out again (its key is pressed once on
+        // its page); space the same with DELAY. The engine retires modules without a free and
         // the report counts them.
         let start = Instant::now();
         let mut swaps = vec![
-            (1.2, Key::Digit5),
-            (1.4, Key::Equal),
-            (1.8, Key::Equal),
-            (2.0, Key::Digit6),
-            (2.2, Key::Equal),
-            (2.6, Key::Equal),
+            (1.0, Key::Digit5),
+            (1.1, Key::Digit5),
+            (2.0, Key::Digit5),
+            (2.8, Key::Digit6),
+            (2.9, Key::Digit6),
+            (3.8, Key::Digit6),
         ]
         .into_iter()
         .peekable();
+        // (start s, length s, card x): where the card finger rests
+        let windows = [
+            (1.2, 0.6, 0.75f32),
+            (2.1, 0.6, 0.25),
+            (3.0, 0.6, 0.75),
+            (3.9, 0.6, 0.25),
+        ];
+        let mut on_card = false;
         let mut next_key = Instant::now();
         let mut key_up_at: Option<(Instant, Key)> = None;
         while Instant::now() < t_end {
@@ -486,6 +495,30 @@ fn spawn_selftest(inj: oqo_edge::window::Injector, tx: Sender<InputEvent>, secs:
             {
                 inj.key(k, false);
                 key_up_at = None;
+            }
+            // a finger resting on a picker card, in its windows: nothing else touches then
+            let el = now.duration_since(start).as_secs_f64();
+            if let Some(&(_, _, x)) = windows.iter().find(|w| el >= w.0 && el < w.0 + w.1) {
+                on_card = true;
+                let _ = tx.send(InputEvent::Touch(oqo_io::TouchFrame {
+                    t: clock::now(),
+                    touches: vec![demo::finger(
+                        live::SYNTHETIC_ID + 1,
+                        oqo_io::TouchPhase::Touching,
+                        x,
+                        0.5,
+                    )],
+                }));
+                std::thread::sleep(Duration::from_micros(8000));
+                continue;
+            }
+            if on_card {
+                // lift it (an empty frame), and let the strip finger start again next time round
+                on_card = false;
+                let _ = tx.send(InputEvent::Touch(oqo_io::TouchFrame {
+                    t: clock::now(),
+                    touches: vec![],
+                }));
             }
             // one synthetic finger sliding on strip 0 at ~125 Hz
             phase_y = (phase_y + 0.004) % 1.0;

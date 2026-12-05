@@ -163,10 +163,11 @@ fn empty_slots_are_blank_pages_and_do_nothing_wrong() {
         assert_eq!(s.page().title, title);
         assert!(oqo::session::is_blank(s.page()));
     }
-    // a strip touch there does nothing, = does not swap, Space does not click a missing module
+    // a strip touch there does nothing, = is not bound any more, Space does not click a
+    // missing module
     tap(&mut s, Key::Digit1);
     let mut out = tap(&mut s, Key::Equal);
-    assert!(out.is_empty());
+    assert!(out.is_empty() && s.slot_picker.is_none());
     out = tap(&mut s, Key::Space);
     assert!(out.iter().all(|c| matches!(
         c,

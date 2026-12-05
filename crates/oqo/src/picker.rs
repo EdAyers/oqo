@@ -47,6 +47,29 @@ pub fn hit(cols: &[Column], x: f32, y: f32) -> Option<usize> {
     c.entries.get(row.min(c.entries.len() - 1)).copied()
 }
 
+/// The module picker's layout: `n` cards in a grid, at most [`GRID_COLS`] across, filled
+/// row by row. Returns `(cols, rows)`.
+pub fn grid(n: usize) -> (usize, usize) {
+    let cols = n.clamp(1, GRID_COLS);
+    (cols, n.max(1).div_ceil(cols))
+}
+
+/// Most cards across (a card is 23 cells wide on the 92-cell stage).
+pub const GRID_COLS: usize = 4;
+
+/// The card under a finger at pad position `(x, y)` (`y` up) among `n` laid out by [`grid`]:
+/// absolute over the whole pad, so there are no dead zones (cells past the last card of a
+/// short final row belong to that last card).
+pub fn grid_hit(n: usize, x: f32, y: f32) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    let (cols, rows) = grid(n);
+    let c = ((x.clamp(0.0, 1.0) * cols as f32) as usize).min(cols - 1);
+    let r = (((1.0 - y.clamp(0.0, 1.0)) * rows as f32) as usize).min(rows - 1);
+    (r * cols + c).min(n - 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -58,6 +81,29 @@ mod tests {
             param,
             module: module.into(),
             name: "P",
+        }
+    }
+
+    #[test]
+    fn the_card_grid_has_no_dead_zones() {
+        assert_eq!(grid(1), (1, 1));
+        assert_eq!(grid(3), (3, 1));
+        assert_eq!(grid(6), (4, 2));
+        // two cards: the pad splits in halves, whatever y
+        assert_eq!(grid_hit(2, 0.2, 0.5), 0);
+        assert_eq!(grid_hit(2, 0.8, 0.9), 1);
+        // six cards in 4x2: top row 0..4, bottom 4..6, the empty cells go to the last card
+        assert_eq!(grid_hit(6, 0.1, 0.9), 0);
+        assert_eq!(grid_hit(6, 0.9, 0.9), 3);
+        assert_eq!(grid_hit(6, 0.1, 0.1), 4);
+        assert_eq!(grid_hit(6, 0.9, 0.1), 5);
+        assert_eq!(grid_hit(0, 0.5, 0.5), 0);
+        for n in 1..=9 {
+            for i in 0..=20 {
+                for j in 0..=20 {
+                    assert!(grid_hit(n, i as f32 / 20.0, j as f32 / 20.0) < n);
+                }
+            }
         }
     }
 
