@@ -6,12 +6,14 @@ publish = false
 license = "MIT"
 description = "Vendored: Rust port of the Mutable Instruments Plaits DSP (see VENDORED.md)"
 
-# Third-party code, kept as published: not held to the oqo lint set.
+# Third-party code, kept as published: not a workspace member (see ../README.md), so it
+# is not held to the oqo lint set and its warnings stay quiet.
 [lints.clippy]
 all = { level = "allow", priority = -1 }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "allow"
+warnings = "allow"
 
 [dependencies]
 dyn-clone = "1.0.17"

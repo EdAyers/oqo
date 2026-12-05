@@ -9,6 +9,7 @@ oqo: an OP-1-inspired instrument for the MacBook (keyboard + trackpad, no pointe
 # Layout
 
 - `crates/`: Cargo workspace members.
+- `vendor/`: third-party crates copied in as published (not workspace members: no fmt/clippy/doctests; see `vendor/README.md`). Never vendor under `crates/`.
 - `plans/`: working docs per track. `roadmap.md` is edited only by the lead session; workers edit their own `plans/<track>.md`.
 - `docs/`: evergreen docs (methodology, architecture, module contract once it exists).
 - `docs/inspiration/`: Ed's own writing. Read-only for agents (enforced by `.pi/extensions/protected-paths.ts`).

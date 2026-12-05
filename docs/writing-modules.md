@@ -593,6 +593,10 @@ you checked yourself in the track file.
 
 ## Gotchas
 
+- **Third-party DSP goes in `vendor/<crate>`**, never under `crates/` (everything there is a
+  workspace member and gets our clippy `-D warnings`, fmt and doctests). Depend on it by
+  `path = "../../vendor/<crate>"`, record source, commit and local changes in its
+  `VENDORED.md` (see `vendor/README.md`).
 - The harness plays notes at degree 3 and 12 in C minor from C3 (F3 ≈ 175 Hz)
   with default envelope; sounds that need a long attack still show up in the
   attack/level features, but a param that only matters in a context the harness

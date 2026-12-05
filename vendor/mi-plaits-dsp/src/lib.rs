@@ -1,4 +1,3 @@
-#![allow(warnings)] // vendored third-party crate, kept as published
 #![no_std]
 
 extern crate alloc;

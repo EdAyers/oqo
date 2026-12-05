@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# Third-party code copied in as published (vendor/README.md): path dependencies of our
+# crates, but not members, so fmt, clippy -D warnings and doctests never see them.
+exclude = ["vendor"]
 
 [workspace.package]
 edition = "2024"

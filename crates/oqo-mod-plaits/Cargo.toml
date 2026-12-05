@@ -9,9 +9,9 @@ workspace = true
 
 [dependencies]
 oqo-module = { path = "../oqo-module" }
-mi-plaits-dsp = { path = "../mi-plaits-dsp" }
+mi-plaits-dsp = { path = "../../vendor/mi-plaits-dsp" }
 
 [dev-dependencies]
 oqo-engine = { path = "../oqo-engine" }
-mi-plaits-dsp = { path = "../mi-plaits-dsp" }
+mi-plaits-dsp = { path = "../../vendor/mi-plaits-dsp" }
 assert_no_alloc = { version = "1.1.2", default-features = false }
