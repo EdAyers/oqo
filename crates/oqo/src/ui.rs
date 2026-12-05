@@ -463,9 +463,12 @@ fn build_inner(
             0.3,
         ),
     }
-    // the beat pulses on the screen edge, brightest on the beat
-    let pulse = (1.0 - snap.host.beat.max(0.0).fract()).powi(3);
-    Scene { cells, mode, pulse }
+    // no beat pulse on the screen edge (Ed: maybe later, with experimentation; see plans/ux.md)
+    Scene {
+        cells,
+        mode,
+        pulse: 0.0,
+    }
 }
 
 fn fx_k(slot: Slot) -> usize {
@@ -580,14 +583,7 @@ fn picker_overlay(cells: &mut [Cell], s: &Session, snap: &Snapshot) {
                 for t in s.touches.iter().take(1) {
                     let cx = (PX * 2) as f32 + t.x * gw;
                     let cy = (y0 * 4) as f32 + (1.0 - t.y) * gh;
-                    for dy in -9..=9 {
-                        for dx in -9..=9 {
-                            let d = ((dx as f32).powi(2) + (dy as f32 * 0.75).powi(2)).sqrt();
-                            if d > 3.1 && d < 4.5 {
-                                set_dot(cells, cx as i32 + dx, cy as i32 + dy, 0.8);
-                            }
-                        }
-                    }
+                    ring(cells, cx, cy, t.pressure, 0.8, false);
                 }
             }
         }
@@ -729,12 +725,29 @@ fn fingers(cells: &mut [Cell], s: &Session) {
     for t in &s.touches {
         let cx = PX as f32 * 2.0 + t.x * w;
         let cy = BAR_ROW as f32 * 4.0 + (1.0 - t.y) * h;
-        for dy in -9..=9 {
-            for dx in -9..=9 {
-                let d = ((dx as f32).powi(2) + (dy as f32 * 0.75).powi(2)).sqrt();
-                if (d > 3.1 && d < 4.5) || d < 1.2 {
-                    set_dot(cells, (cx as i32) + dx, (cy as i32) + dy, 1.0);
-                }
+        ring(cells, cx, cy, t.pressure, 1.0, true);
+    }
+}
+
+/// Force (device units) at which the cursor ring is at its largest.
+const PRESSURE_FULL: f32 = 150.0;
+
+/// Cursor ring radius in dots for a force: a light touch is a small ring, a hard press a
+/// big one (visual only; pressure controls nothing).
+pub fn ring_radius(pressure: f32) -> f32 {
+    let p = (pressure / PRESSURE_FULL).clamp(0.0, 1.0);
+    3.5 + 8.5 * p.sqrt()
+}
+
+/// A finger ring (and optionally a centre dot) whose radius follows the pressure.
+fn ring(cells: &mut [Cell], cx: f32, cy: f32, pressure: f32, level: f32, centre: bool) {
+    let r = ring_radius(pressure);
+    let span = (r / 0.75).ceil() as i32 + 2;
+    for dy in -span..=span {
+        for dx in -span..=span {
+            let d = ((dx as f32).powi(2) + (dy as f32 * 0.75).powi(2)).sqrt();
+            if (d > r - 1.4 && d < r) || (centre && d < 1.2) {
+                set_dot(cells, (cx as i32) + dx, (cy as i32) + dy, level);
             }
         }
     }
