@@ -24,7 +24,10 @@
   The exception is explicitly random tools (a tombola).
 - **F1–F8 select tracks** (F1 drums ... F8 tape), **number keys stay the
   module pages of the current track.** F9 = mixer, with subpages of 4 tracks
-  for level, EQ etc. (designed later; 8 trackpad lanes is too fiddly).
+  for level, EQ etc. (designed later; 8 trackpad lanes is too fiddly). F-keys work
+  without fn because Ed's Mac sends F1–F12 as standard function keys (media
+  needs fn), so no capture spike is needed. Without that setting oqo would
+  only get media keys; oqo should say so on screen rather than fail silently.
 - **Unify OP-1 and OP-Z:** both direct audio and sequencing, in one model.
 - **Keep options open; find the design by playing.** Paper design only goes
   so far: build thin, playable slices and let feel decide.
@@ -43,6 +46,22 @@
   later.
 - Each works because of *its* limits, and their limits don't mix. We need our
   own point.
+
+### Unifying idea (lead, for discussion)
+Every track records *you*; audio is a frozen render of it. Notes tracks
+record keys, strip motion and clicks and play them back through their chain
+(editable). Tape tracks record audio (master, a track, later mic) and commit
+you. Bouncing a notes track to tape is rendering it, and since replay is
+exact a tape clip can keep the performance it came from ("unbounce").
+For drums: if a hit carries its group (kick/snare/hats...), group mutes and
+later variation logic (fills, density, shifts applied at playback) stay
+possible without designing them now.
+
+### First slice to build (once Ed has answered)
+Looper v0: F1–F8 tracks (full chains, pages on 1–0), Space play/stop,
+Return record, first recording sets the loop length (bars), overdub, hold
+Backspace to clear, playhead in the header, records the performance. No
+tape, no drums yet (F1 is a synth track for now).
 
 ### Lead's proposal (for discussion)
 
