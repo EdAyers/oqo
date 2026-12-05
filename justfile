@@ -41,6 +41,10 @@ wt-rm slug:
 wt-ls:
     git worktree list
 
+# Live latency gate (~10 s, silent): the real app with synthetic input; fails if key -> samples p50 > 4 ms, exits 3 if there is no screen/audio device. `just verify-live 8`, LIMIT_MS=5.
+verify-live secs="6":
+    @scripts/verify-live.sh {{secs}}
+
 # Run oqo (windowed; `--module <id>` picks a registered module (`just run modules` lists them); Esc grabs/releases the trackpad, cmd-q quits). `just run --fullscreen`, `--secs 20`, `--vol 0.1`.
 run *args:
     cargo run --release -p oqo -- {{args}}
