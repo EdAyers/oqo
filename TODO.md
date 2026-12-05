@@ -64,3 +64,4 @@ their track file and the lead copies them here on merge.
 - [ ] it's very easy to catch the trackpad with my palm and change parameters 1 and 4 when pressing keys, might need a rethink about absolute positioning and gesture lab.
 - [ ] while pressure shouldn't control anything it did look cool to have the radius of the touch cursor depend on pressure.
 - [ ] please remove the border pulsing on the beat, i agree it's nice to have some visual cue of what the tempo is but I think can be added later with some experimentation.
+- [ ] currently you switch between pages with the arrow keys but need to move this to something more like each page having a number. This is important for reducing state that the user has to track (in this case, navigating to page X requires knowing I'm on page Y)
