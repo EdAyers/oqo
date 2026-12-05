@@ -180,6 +180,23 @@ pub fn env_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry) {
     }
 }
 
+/// "VOICES 1/8", plus how many voices beyond the limit are still sounding (kept from before a
+/// mode or count change; they die with their keys), so the label and the bars agree.
+fn voices_label(host: &HostTelemetry, slots: usize, allowed: usize, max_voices: usize) -> String {
+    let over = host
+        .voices
+        .iter()
+        .take(slots)
+        .enumerate()
+        .filter(|(i, v)| v.active && *i >= allowed)
+        .count();
+    if over > 0 {
+        format!("VOICES {allowed}/{max_voices} (+{over} still ringing)")
+    } else {
+        format!("VOICES {allowed}/{max_voices}")
+    }
+}
+
 pub fn settings_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry, max_voices: usize) {
     let (cw, ch) = c.size();
     if cw < 40 || ch < 7 {
@@ -226,17 +243,24 @@ pub fn settings_stage(c: &mut dyn Canvas, hp: &[f32], host: &HostTelemetry, max_
             c.dot(xx, y1, if on { 0.5 } else { 0.15 });
         }
         if let Some(v) = host.voices.get(i).filter(|v| v.active) {
+            // a voice beyond the limit is a leftover (from a mode switch): drawn dimmer
+            let lit = if on { 1.0 } else { 0.6 };
             let top = y1 - (v.env.clamp(0.0, 1.0) * (y1 - y0) as f32).round() as i32;
             for yy in top..y1 {
                 for xx in x + 2..x + bw - 1 {
                     if (xx + yy) % 2 == 0 {
-                        c.dot(xx, yy, if v.released { 0.5 } else { 1.0 });
+                        c.dot(xx, yy, if v.released { 0.5 } else { lit });
                     }
                 }
             }
         }
     }
-    c.text(0, ch - 1, &format!("VOICES {allowed}/{max_voices}"), 0.5);
+    c.text(
+        0,
+        ch - 1,
+        &voices_label(host, slots, allowed, max_voices),
+        0.5,
+    );
 
     // glide: a low note, then a high one reached after the glide time
     let g = val(hp, GLIDE);
@@ -522,6 +546,27 @@ mod tests {
         assert!(at(2, 0.02).0 > at(2, 0.1).0);
         let (x, y) = at(1, 0.5);
         assert!((y - s.y(s.level(x))).abs() <= 2, "{x} {y}");
+    }
+
+    #[test]
+    fn voices_label_counts_leftover_voices() {
+        let on = VoiceTel {
+            active: true,
+            ..Default::default()
+        };
+        let mut host = HostTelemetry::default();
+        host.voices[0] = on;
+        host.voices[1] = on;
+        host.voices[3] = on;
+        assert_eq!(
+            voices_label(&host, 8, 1, 8),
+            "VOICES 1/8 (+2 still ringing)"
+        );
+        assert_eq!(voices_label(&host, 8, 4, 8), "VOICES 4/8");
+        assert_eq!(
+            voices_label(&HostTelemetry::default(), 8, 1, 8),
+            "VOICES 1/8"
+        );
     }
 
     #[test]
