@@ -147,3 +147,4 @@ Folded into `docs/modules.md` ("Amendments from M6"); summary for the lead:
 7. Open question 9 (effect tails across a swap): still "cut". Question 10: decided as above, pending Ed.
 
 ## Decisions / feedback
+- Ed: no pops heard on swaps. But `=`/`-` are opaque: he could change modules without understanding which slot changes (it's the current page's slot, unshown). M7 picker must make the target slot obvious.

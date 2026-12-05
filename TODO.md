@@ -23,7 +23,10 @@ their track file and the lead copies them here on merge.
 - [x] One engine page of 4 params per module (enforced by validate); LFO RATE+SYNC → one RATE with tempo detents.
 - [ ] Footer hint line truncated at 1280 wide ("space cl…").
 - [x] M6: colour/space/glue slots, live click-free swaps (no audio-thread frees), `drive`/`delay`/`glue`, effect harness + template.
-- [ ] Ed: try M6, see Try it in `plans/effects.md`.
+- [x] Ed tried M6: no pops on swaps.
+- [ ] `=`/`-` swap is opaque (which slot changes is unshown): M7 picker must make the target slot obvious.
+- [ ] LFO RATE: add thirds and 3/4 detents if not too cluttered.
+- [ ] LFO: phase jumps when RATE snaps to a detent; try a quick interpolation (low priority, experiment).
 - [ ] Reverb (space slot).
 - [ ] Detent haptic click + strip label ("1/8" not "2Hz") for LFO RATE / delay TIME.
 - [ ] M7: module picker.

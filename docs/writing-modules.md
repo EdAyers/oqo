@@ -100,8 +100,18 @@ module has. In order:
 5. **Modifiers and the host already own some jobs**: ctrl/opt on a key (chord's 7th and
    sus4), ENV and SETTINGS (attack, release, voices, glide), the action click (RETRIG,
    LATCH). Do not spend a strip on what one of those covers.
-6. Check it on the PNGs and `demo.wav`: sweep each strip and ask whether you would miss
+6. **Put a twist on the knob.** An OP-1 param is rarely the plain knob of a rack
+   synth; it is that knob with an idea in it. Ed's favourite: on the OP-1's DR WAVE
+   engine one param is *cyclic*: it sweeps the waveform, which loops several times over
+   the strip, and the bit rate at the same time, at a different rate. One strip, two
+   effective params, and modulating it sounds fresh because the two move out of step.
+   Ask: what single gesture would make this strip surprising?
+7. Check it on the PNGs and `demo.wav`: sweep each strip and ask whether you would miss
    it.
+
+Always four (Ed, after M5): it matches the OP-1 and it forces you to be careful and
+creative about what each param does. (A shift page of four more may be allowed later "if
+desperate"; not supported today.)
 
 ## 3. The DSP (`voice.rs`)
 

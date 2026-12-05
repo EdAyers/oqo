@@ -151,3 +151,5 @@ Proposed wording for `docs/modules.md` (lead folds in):
   `chord/view-playing.png` (TYPE INV VOICING STRUM), `lfo/view-mod-page-a.png` (`1/4 = 2.00Hz`).
 
 ## Decisions / feedback
+- Ed: **always four params** (shift may give four more "if desperate"). Matches OP-1, forces authors to be careful and creative (DR WAVE cyclic waveform+bitrate example, now in writing-modules.md).
+- Ed likes the LFO bar-fraction snapping. Wants thirds and 3/4 added if not too cluttered. On snapping, phase audibly/visibly jumps: try a quick interpolation into the snap (low priority, experiment).
