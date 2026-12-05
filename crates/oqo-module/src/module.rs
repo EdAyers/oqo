@@ -527,6 +527,13 @@ pub trait Effect: Send {
         tel: &mut Telemetry,
     );
     fn reset(&mut self);
+    /// True when the effect holds nothing audible any more (a delay whose tail has
+    /// decayed): given silent input it would output silence, so the host may skip
+    /// `process` for blocks of silent input. Must be cheap and never lie (the harness
+    /// checks it). Default `false`: always process.
+    fn silent(&self) -> bool {
+        false
+    }
 }
 
 /// → one control value per sub-block (`-1..=1` or `0..=1` per its polarity).

@@ -14,4 +14,7 @@ oqo-mod-fm = { path = "../oqo-mod-fm" }
 oqo-mod-chord = { path = "../oqo-mod-chord" }
 oqo-mod-arp = { path = "../oqo-mod-arp" }
 oqo-mod-lfo = { path = "../oqo-mod-lfo" }
+oqo-mod-drive = { path = "../oqo-mod-drive" }
+oqo-mod-delay = { path = "../oqo-mod-delay" }
+oqo-mod-glue = { path = "../oqo-mod-glue" }
 # new-module:deps

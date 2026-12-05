@@ -1537,7 +1537,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-mod-delay"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-drive"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-mod-fm"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-glue"
 version = "0.0.0"
 dependencies = [
  "oqo-module",
@@ -1590,7 +1611,10 @@ version = "0.0.0"
 dependencies = [
  "oqo-mod-arp",
  "oqo-mod-chord",
+ "oqo-mod-delay",
+ "oqo-mod-drive",
  "oqo-mod-fm",
+ "oqo-mod-glue",
  "oqo-mod-lfo",
  "oqo-mod-saw",
  "oqo-module",
