@@ -673,6 +673,30 @@ Source: `plans/effects.md`. These override earlier sections where they disagree.
 10. **Effects harness (§9 "checkable")**: `output bypass latency params tail chunks determinism
     realtime cpu view`, see writing-modules.md section 9.
 
+# Amendments from four-params (Ed's rule after M5)
+
+Source: `plans/four-params.md`. **Every module has exactly one engine page of ≤4 params** (overrides §4's "≤ 3 engine pages").
+
+Proposed wording for `docs/modules.md` (lead folds in):
+
+- §Summary "Pages": replace "4 params per page, ≤3 engine pages per module (≤12 params)" by
+  "**one engine page of at most 4 params** (the OP-1 rule: four knobs, no hidden screens)".
+  Host pages follow unchanged.
+- §4: "A module has ≤ 3 engine pages: more than 12 params is 'two modules'" becomes "A module
+  has exactly one engine page of ≤ 4 params; more is a different module or a harder choice
+  of what the four are. Extra settings belong to the host's layers (ENV, SETTINGS) or to the
+  keys' modifiers."
+- §3.3 / Challenge 5 ("Delay time can't be free or synced"): add the exception that is not
+  an exception: a param may be *free and synced in one strip* if its mapping never changes:
+  a plain-unit param with **tempo detents** (the module snaps near a division's value at the
+  current tempo, and a snapped value follows tempo). The LFO's RATE is the example.
+- Fit-test list: drop the sync/phase/colour/dirt pages (the fit test already does).
+- `oqo_module::MAX_ENGINE_PAGES` is 1; `validate` says: "N params, but a module has one page
+  of four params, like an OP-1 synth (four knobs, no hidden screens)...".
+- LFO telemetry words: `DIV` (3, locked division + 1, or 0) and `HZ` (4, rate in effect) added;
+  `HIST` moved from 3 to 5. SYNC param removed; indices are RATE 0, SHAPE 1, SKEW 2, PHASE 3.
+- SAW params: CUTOFF 0, RES 1, ENV("SWEEP") 2, DETUNE 3. CHORD: TYPE 0, INV 1, VOICING 2, STRUM 3.
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless

@@ -20,9 +20,12 @@ their track file and the lead copies them here on merge.
 - [ ] Force-release a sequencer slot's sounding notes on swap (M6).
 - [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
 - [x] Ed tried M5: works; keep the 2D map, drop the list variant.
-- [ ] `four-params`: one engine page of 4 params per module (saw loses OSC page, LFO loses PHASE page, chord fits STRUM in 4); LFO RATE+SYNC become one param.
+- [x] One engine page of 4 params per module (enforced by validate); LFO RATE+SYNC → one RATE with tempo detents.
 - [ ] Footer hint line truncated at 1280 wide ("space cl…").
-- [ ] M6: effect slots + click-free swaps.
+- [x] M6: colour/space/glue slots, live click-free swaps (no audio-thread frees), `drive`/`delay`/`glue`, effect harness + template.
+- [ ] Ed: try M6, see Try it in `plans/effects.md`.
+- [ ] Reverb (space slot).
+- [ ] Detent haptic click + strip label ("1/8" not "2Hz") for LFO RATE / delay TIME.
 - [ ] M7: module picker.
 
 ## Phase 1 polish (from Ed playing the gesture lab)
