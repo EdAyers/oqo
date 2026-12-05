@@ -704,6 +704,46 @@ fn modulator_swap_lerps_and_remaps_targets_by_param_id() {
 }
 
 #[test]
+fn clearing_a_modulator_returns_it_and_unplugs_its_target() {
+    let (mut e, sh) = engine();
+    e.set_modulator(0, &mod_entry(), 1).unwrap();
+    e.push_command(swap(Slot::Colour, &fx_entry(&GAIN_COLOUR), &[0.5], 0));
+    render(&mut e, 128, 64);
+    let t = oqo_engine::host_params::mod_target(0) as u16;
+    e.push_command(Command::SetParam {
+        addr: ParamAddr {
+            track: 0,
+            slot: Slot::Host,
+            param: t,
+        },
+        norm: oqo_engine::host_params::HOST_PARAMS[t as usize].to_norm(1.0),
+        at: None,
+    });
+    render(&mut e, 640, 64);
+    let target = |sh: &Shared| sh.snapshot(2, oqo_engine::host_params::HOST_PARAMS.len()).host_params[t as usize];
+    assert_eq!(target(&sh).round(), 1.0);
+    e.push_command(Command::Clear {
+        track: 0,
+        slot: Slot::Modulator(0),
+        at: None,
+    });
+    render(&mut e, 640, 64);
+    assert_eq!(target(&sh).round(), 0.0, "TARGET is OFF");
+    let mut back = Vec::new();
+    while let Some(r) = e.poll_reply() {
+        match r {
+            Reply::Retired(m) => back.push(m),
+            _ => panic!("the clear was dropped"),
+        }
+    }
+    assert_eq!(kinds(&back), ["mod"], "the module comes back, not freed");
+    // and a modulator can be put in the empty slot again
+    e.push_command(swap(Slot::Modulator(0), &mod_entry(), &[], 0));
+    render(&mut e, 640, 64);
+    assert!(drain(&mut e).is_empty(), "the swap into the empty slot took");
+}
+
+#[test]
 fn a_silent_effect_is_not_run_on_silent_input_and_is_run_when_there_is_sound() {
     let (mut e, _) = engine();
     e.push_command(swap(Slot::Space, &count_entry(), &[0.5], 0));

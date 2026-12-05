@@ -1027,6 +1027,16 @@ impl Engine {
                 s.fading = true;
                 s.fade_start = self.pos;
             }
+            Slot::Modulator(i) if (i as usize) < MODS => {
+                let Some(ms) = self.mods[i as usize].take() else {
+                    return;
+                };
+                self.pool.push(ms.params);
+                self.retire(ModuleInstance::Modulator(ms.m));
+                // an emptied modulator is unplugged: its TARGET goes OFF with it
+                let t = mod_target(i as usize);
+                self.host.set_norm(t, HOST_PARAMS[t].to_norm(0.0));
+            }
             _ => {
                 self.dropped_cmds += 1;
                 return;
