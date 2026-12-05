@@ -1507,6 +1507,7 @@ dependencies = [
  "oqo-mod-chord",
  "oqo-mod-lfo",
  "oqo-mod-template",
+ "oqo-mod-template-mod",
  "oqo-mod-template-seq",
  "oqo-module",
  "oqo-modules",
@@ -1560,6 +1561,13 @@ dependencies = [
 
 [[package]]
 name = "oqo-mod-template"
+version = "0.0.0"
+dependencies = [
+ "oqo-module",
+]
+
+[[package]]
+name = "oqo-mod-template-mod"
 version = "0.0.0"
 dependencies = [
  "oqo-module",

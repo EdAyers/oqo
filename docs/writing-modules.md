@@ -5,9 +5,10 @@ Task-oriented. You know Rust, not oqo. The contract is
 unclear); you do **not** need to read the engine.
 
 Today **voiced instruments** (a `Voice`: one note's DSP, the host does
-polyphony and the envelope) and **sequencers** (notes in, notes out: chord
-mode, arp; [section 7](#7-sequencers)) run in the host and the harness. Raw
-instruments, effects and modulators arrive with M5–M6; their traits already
+polyphony and the envelope), **sequencers** (notes in, notes out: chord
+mode, arp; [section 7](#7-sequencers)) and **modulators** (one control value
+per cell: the LFO; [section 8](#8-modulators)) run in the host and the harness. Raw
+instruments and effects arrive with M6; their traits already
 exist in `crates/oqo-module/src/module.rs`.
 
 ## The loop
@@ -320,6 +321,95 @@ For replay: `oqo synth x.jsonl --seq` writes the chord > arp session, and
 `oqo replay x.jsonl --shape chord --play arp --wav out.wav --png-dir frames` plays it
 headless; `Replay.tap` (see `crates/oqo/tests/sequencers.rs`) is every note the instrument got,
 with its sample, for asserting that notes land on the beat.
+
+## 8. Modulators
+
+A modulator makes a control signal: an LFO, a random walk, later an envelope or an
+audio follower. The track has three slots; a filled slot sleeps (it is not even run)
+until something is aimed at it. `crates/oqo-mod-lfo` is the reference (synced rate,
+seeded random shapes, a view drawn from telemetry only); `crates/oqo-mod-template-mod`
+is the scaffold.
+
+```
+just new-module wobl --kind modulator    # crates/oqo-mod-wobl, registered, a free-running wobble
+just module wobl                         # harness: numbers, PNGs, demo.wav
+just run --mod1 wobl                     # play it: hold 1, touch a strip (aims modulator 1 there)
+```
+
+```rust
+fn process(&mut self, ctx: &ProcessCtx, params: &ParamBlock, notes: &[NoteEvent],
+           sidechain: Option<&Stereo>, actions: &[ActionEvent], tel: &mut Telemetry) -> f32
+```
+
+**What you write** (`just new-module x --kind modulator`): `desc.rs` (params, pages, the
+RETRIG-style action, `Kind::Modulator{polarity, sidechain}`), `modulator.rs` (the
+`Modulator` and its `View`), `lib.rs` (`ENTRY`, `create`, `p::NAME`). Params, pages, strips
+and views work as in sections 2 and 4, with two differences: **you own all four strips**
+of your pages (there is no ENV page), and **you do not write ROUTING**. Where the signal
+goes (TARGET) and how far (DEPTH, bipolar) are the host's two params on the shift layer of
+your pages (`mod1.target`, `mod1.depth`, ...: ordinary host params, so they are
+recordable). You never know what you modulate.
+
+### How the host calls you
+
+- **Once per 64-frame cell, on the global grid** (`ctx.frames == 64` from the engine; any
+  1..=64 is legal and the harness tries them). The returned value holds for the next
+  cell, and the target param ramps to it, so there is no zipper noise and no need to
+  smooth. So the control rate is ~690 Hz: an LFO is clean to ~20 Hz, no audio-rate.
+- **Polarity:** bipolar `-1..1` or unipolar `0..1`. The host adds `depth × value` to the
+  target's *normalised* base (depth 1.0 = the whole strip), then clamps (cyclic params
+  wrap), so an exponential cutoff is modulated in octaves. Out-of-range values are
+  clamped by the host, and the harness fails you for them anyway.
+- **Time:** `ctx.transport.beat` is the beat at the start of this call (exact, whatever
+  the callback size). A synced LFO is a function of it:
+  `phase = (beat + frames / frames_per_beat) / cycle_beats` plus an anchor you reset on
+  RETRIG; a free one advances `phase += rate * frames / sr`. Advance by `ctx.frames`, never
+  once per call (the `chunks` check). Keep phases in `f64` and **never let a phase that
+  is just below a cycle round up to exactly 1.0 in `f32`** (it reads as the start of the
+  next cycle: the LFO had exactly this bug).
+- `actions`: the click while your page is shown (Space for now): `Press`/`Release`;
+  ignore a `Release` you never saw a `Press` for. Delivered with the next cell.
+- `notes` is empty and `sidechain` is `None` for now (key-sync and the audio follower are
+  later); take them as `_`.
+- **Randomness** comes from `InitCtx.seed` (per track *and* slot), drawn once per
+  musical event (a cycle), never per call. Publish the last few draws in telemetry if the
+  view needs them (the LFO publishes 8), so the picture is a pure function of
+  params + telemetry + tempo and replays/PNGs are deterministic.
+- **Telemetry** as usual (latest wins, counters wrap). The host also publishes your
+  returned value; the view of a modulator page draws *under* a header line the host owns
+  (where you are aimed, how far), so the stage you get is one row shorter.
+
+### What can be aimed at what
+
+The target table of a track is, in signal order: the shape and play sequencers' modulatable
+params, the instrument's, the host ENV (A D S R) and GLIDE, then the params of the
+**lower-numbered** modulators (so modulator 2 can wobble modulator 1's RATE; 1 cannot aim
+at 2 or itself: no cycles by construction, and the engine evaluates slot 3 first). Stepped
+params are never targets. `oqo_engine::targets::targets` builds the table; the engine, the
+session (shortcut, picker) and the screen all use it.
+
+### What the harness checks for a modulator (`just module <id>`)
+
+| check | fails when | typical fix |
+|---|---|---|
+| `descriptor` | `validate()` fails | read the message |
+| `range` | a value (or a telemetry word) is NaN/inf or outside the polarity's range, at default, all-0/1/0.5, every choice of every stepped param, 40/120/240 BPM and a tempo change, with clicks | clamp; check log/division |
+| `moves` | at defaults the value spans less than 0.1 in 4 s | make the defaults move |
+| `params` | a param changes the output in none of the contexts (default, or one stepped choice at a time): RATE is alive while SYNC is FREE, so that is fine | wire it in |
+| `chunks` | the end-of-cell value changes by > 1e-3 when a cell is cut as 64×1, 37+27, 7+57, 32+32, 63+1 (a few cells may differ: a cycle boundary exactly on a cell end) | advance by `ctx.frames`; use `ctx.transport.beat` |
+| `determinism` | two fresh instances with the same seed differ | seed an RNG from `InitCtx.seed`; no statics |
+| `realtime` | any allocation or free in the engine with the module aimed at the saw, params moved and clicks mid-run | fixed arrays, allocate in `create` |
+| `cpu` | more than 0.5% of a core | it runs once per 64 frames: nothing heavy |
+| `view` | panics at a size, passes NaN levels, draws nothing under the header, (warn) looks the same 0.3 s apart while running | draw from telemetry |
+
+`scratch/modules/<id>/`: `view-mod-page-a.png` / `view-mod-page-b.png` (the real app, the
+modulator's page 0.3 s apart), `view-mod-routing.png` (shift held: ROUTING with the live
+value), and `demo.wav` (a chord through the saw with you on its cutoff, then every param
+at 0.8 in turn). Open the PNGs. `tests/broken_mod.rs` shows each check biting.
+
+For replay: `oqo synth x.jsonl --mod` writes the wobble-bass session and
+`oqo replay x.jsonl --wav out.wav --png-dir frames` plays it with the default modulators
+(`lfo` in all three slots; `--mod1 <id>`, `--mod2`, `--mod3` choose, `--no-mod` empties them).
 
 ## Gotchas
 

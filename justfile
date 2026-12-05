@@ -49,9 +49,9 @@ run *args:
 replay log *args:
     cargo run --release -p oqo -- replay {{log}} {{args}}
 
-# Scaffold crates/oqo-mod-<name> from the template and register it: `just new-module pluck`.
-new-module name:
-    scripts/new-module.sh {{name}}
+# Scaffold crates/oqo-mod-<name> from the template and register it: `just new-module pluck` (instrument), `just new-module echo --kind sequencer`, `just new-module wobl --kind modulator`.
+new-module name *args:
+    scripts/new-module.sh {{name}} {{args}}
 
 # Run the module harness for one registered module and print the report (numbers, PNG + WAV paths). `just module --all` runs every module.
 module name:
