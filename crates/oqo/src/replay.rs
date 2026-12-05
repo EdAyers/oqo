@@ -191,6 +191,9 @@ fn render_to(
     to: u64,
     chunk: usize,
 ) {
+    // replay stands in for the audio thread, which runs with flush-to-zero (contract §9):
+    // without it, denormal counts in the audio would be false alarms
+    oqo_engine::enable_ftz();
     let mut done = left.len() as u64;
     while done < to {
         let n = ((to - done) as usize).min(chunk.max(1));

@@ -23,11 +23,24 @@ const VIEW_PANIC: u8 = 11;
 const VIEW_BLANK: u8 = 12;
 const VIEW_STATIC: u8 = 13;
 const DENORMAL: u8 = 14;
+const CHOICE_NAN: u8 = 15;
+const CHOICE_ALLOC: u8 = 16;
+const CHOICE_LOUD: u8 = 17;
 
 static PARAMS: [ParamDesc; 2] = [
     ParamDesc::continuous("tone", "TONE", 200.0, 8000.0, Curve::Exp, Unit::Hz, 2000.0),
     ParamDesc::continuous("fine", "FINE", 0.0, 50.0, Curve::Linear, Unit::Cents, 0.0),
 ];
+static STEP_PARAMS: [ParamDesc; 3] = [
+    ParamDesc::continuous("tone", "TONE", 200.0, 8000.0, Curve::Exp, Unit::Hz, 2000.0),
+    ParamDesc::continuous("fine", "FINE", 0.0, 50.0, Curve::Linear, Unit::Cents, 0.0),
+    // the default (0) is fine; only the last choice is broken
+    ParamDesc::stepped("model", "MODEL", &["A", "B", "C", "D"], 0),
+];
+static STEP_PAGES: [PageDesc; 1] = [PageDesc {
+    title: "MAIN",
+    params: &[0, 1, 2],
+}];
 static DUP_PARAMS: [ParamDesc; 2] = [
     ParamDesc::continuous("tone", "TONE", 200.0, 8000.0, Curve::Exp, Unit::Hz, 2000.0),
     ParamDesc::continuous("tone", "FINE", 0.0, 50.0, Curve::Linear, Unit::Cents, 0.0),
@@ -59,6 +72,10 @@ const fn desc(id: &'static str, env: EnvPolicy, params: &'static [ParamDesc]) ->
 }
 static HOST_DESC: ModuleDesc = desc("host", EnvPolicy::Host, &PARAMS);
 static OWN_DESC: ModuleDesc = desc("own", EnvPolicy::Own, &PARAMS);
+static STEP_DESC: ModuleDesc = ModuleDesc {
+    pages: &STEP_PAGES,
+    ..desc("step", EnvPolicy::Host, &STEP_PARAMS)
+};
 static DUP_DESC: ModuleDesc = desc("dup", EnvPolicy::Host, &DUP_PARAMS);
 
 struct V<const F: u8> {
@@ -106,6 +123,17 @@ impl<const F: u8> Voice for V<F> {
             if F == NAN && tone > 6000.0 {
                 y = (tone - 6000.0).ln() * 0.0 + (-1.0f32).sqrt(); // sqrt of a negative
             }
+            let choice = if ctx.params.values.len() > 2 {
+                ctx.params.index(2)
+            } else {
+                0
+            };
+            if F == CHOICE_NAN && choice == 1 {
+                y = (-1.0f32).sqrt();
+            }
+            if F == CHOICE_LOUD && choice == 2 {
+                y *= 12.0;
+            }
             if F == DENORMAL {
                 y = f32::MIN_POSITIVE * 0.25; // a subnormal left over from a decaying feedback path
             }
@@ -127,7 +155,9 @@ impl<const F: u8> Voice for V<F> {
             out.l[i] += y;
             out.r[i] += y;
         }
-        if F == ALLOC {
+        if (F == ALLOC)
+            || (F == CHOICE_ALLOC && ctx.params.values.len() > 2 && ctx.params.index(2) == 1)
+        {
             let v = vec![0.0f32; 16];
             std::hint::black_box(&v);
         }
@@ -221,9 +251,30 @@ fn nan_is_caught() {
     bites(checks::output(entry::<NAN>(&HOST_DESC)), "nan");
 }
 
+// The harness renders with flush-to-zero like the audio thread (`rig::new_engine`), so on
+// aarch64 a subnormal cannot survive the host's gain stage: there is nothing to catch (and
+// nothing to pay for). Where `enable_ftz` is a no-op the check bites.
+#[cfg(not(target_arch = "aarch64"))]
 #[test]
 fn denormals_are_caught() {
     bites(checks::output(entry::<DENORMAL>(&HOST_DESC)), "denormal");
+}
+
+#[test]
+fn a_broken_stepped_choice_is_caught_and_named() {
+    // choice B of MODEL makes NaN; the defaults (A) are clean, so only the sweep finds it
+    bites(checks::output(entry::<CHOICE_NAN>(&STEP_DESC)), "model = b");
+    bites(
+        checks::output(entry::<CHOICE_LOUD>(&STEP_DESC)),
+        "model = c",
+    );
+    bites(
+        checks::realtime(entry::<CHOICE_ALLOC>(&STEP_DESC)),
+        "stepped",
+    );
+    let ok = checks::output(entry::<GOOD>(&STEP_DESC));
+    assert_eq!(ok.status, Status::Pass, "{ok:?}");
+    assert!(ok.summary.contains("4 stepped choices"), "{ok:?}");
 }
 
 #[test]

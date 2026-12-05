@@ -97,7 +97,12 @@ pub fn command(ev: Ev, at: u64) -> Command {
     }
 }
 
+/// A host the way the app runs it. The audio thread has flush-to-zero set (contract §9),
+/// so the thread that renders offline gets it too: otherwise denormal counts are false
+/// alarms (Plaits' particle engine) that the real app never hears or pays for. Nobody who
+/// writes a test has to remember: build engines here.
 pub fn new_engine(entry: &ModuleEntry) -> Result<(Engine, Arc<Shared>), String> {
+    oqo_engine::enable_ftz();
     Engine::new(SR, 1, entry)
 }
 
@@ -159,6 +164,83 @@ pub fn standard(desc: &ModuleDesc, norm: Option<f32>) -> Script {
         s = s
             .at(3.0 + 0.01 * k as f32, Ev::On(10 + k, (k as i16) * 2))
             .at(3.6, Ev::Off(10 + k));
+    }
+    s
+}
+
+/// Most (stepped param, choice) runs the choice sweeps of `output`, `realtime` and `cpu`
+/// play, each ~2.6 s of audio (about 50 ms of CPU in the test profile). Plaits' 24 models
+/// fit; a module with more than this many choices in total is sampled (see
+/// [`stepped_choices`]), so the cost of `just check` per module stays bounded.
+pub const MAX_CHOICE_RUNS: usize = 48;
+
+/// One choice of one stepped param, for a sweep over every way a module can be set.
+#[derive(Clone, Copy, Debug)]
+pub struct Choice {
+    /// Index in `desc.params`.
+    pub param: usize,
+    /// The choice index (the plain value of a stepped param).
+    pub index: usize,
+    pub param_name: &'static str,
+    pub label: &'static str,
+}
+
+impl Choice {
+    pub fn name(&self) -> String {
+        format!("{} = {}", self.param_name, self.label)
+    }
+}
+
+/// Every choice of every stepped param, up to [`MAX_CHOICE_RUNS`] in total. Over the cap each
+/// param gets an equal share (at least 2) of evenly spaced choices, always including its
+/// first and last.
+pub fn stepped_choices(desc: &ModuleDesc) -> Vec<Choice> {
+    let stepped: Vec<(usize, &ParamDesc, &'static [&'static str])> = desc
+        .params
+        .iter()
+        .enumerate()
+        .filter_map(|(i, p)| match p.kind {
+            ParamKind::Stepped { labels } => Some((i, p, labels)),
+            _ => None,
+        })
+        .collect();
+    let total: usize = stepped.iter().map(|s| s.2.len()).sum();
+    let share = (MAX_CHOICE_RUNS / stepped.len().max(1)).max(2);
+    let mut v = Vec::new();
+    for (i, p, labels) in stepped {
+        let n = labels.len();
+        let picks: Vec<usize> = if total <= MAX_CHOICE_RUNS || n <= share {
+            (0..n).collect()
+        } else {
+            (0..share).map(|k| k * (n - 1) / (share - 1)).collect()
+        };
+        for k in picks {
+            v.push(Choice {
+                param: i,
+                index: k,
+                param_name: p.name,
+                label: labels[k],
+            });
+        }
+    }
+    v
+}
+
+/// A short script (one note, a chord, notes past the voice count, the release) with every
+/// param at its default except `c.param`, set to choice `c.index`.
+pub fn choice_script(desc: &ModuleDesc, c: &Choice) -> Script {
+    let norm = desc.params[c.param].to_norm(c.index as f32);
+    let mut s = Script::new(2.6).at_frame(0, Ev::Param(c.param, norm));
+    s = s.at(0.05, Ev::On(1, 3)).at(0.45, Ev::Off(1));
+    for (k, d) in [0i16, 2, 4, 7].into_iter().enumerate() {
+        s = s
+            .at(0.6 + 0.001 * k as f32, Ev::On(2 + k as u64, d))
+            .at(1.2, Ev::Off(2 + k as u64));
+    }
+    for k in 0..voices(desc) as u64 + 1 {
+        s = s
+            .at(1.4 + 0.01 * k as f32, Ev::On(10 + k, (k as i16) * 2))
+            .at(1.8, Ev::Off(10 + k));
     }
     s
 }

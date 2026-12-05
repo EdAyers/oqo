@@ -183,9 +183,61 @@ pub fn output(entry: &'static ModuleEntry) -> Check {
             peaks = format!("peak {:.3} rms {:.3}", st.peak, st.rms);
         }
     }
+    // every choice of every stepped param (a model/mode switch is a different DSP path)
+    let choices = rig::stepped_choices(d);
+    for c in &choices {
+        let p = match rig::play(entry, &rig::choice_script(d, c), 64) {
+            Ok(p) => p,
+            Err(e) => return Check::fail("output", e, "The host could not start the module."),
+        };
+        let (st, st_r) = (analysis::stats(&p.l), analysis::stats(&p.r));
+        let name = c.name();
+        if st.nan + st_r.nan > 0 {
+            return Check::fail(
+                "output",
+                format!("{} NaN/inf samples with {name}", st.nan + st_r.nan),
+                "That choice divides by zero, takes sqrt/ln of a negative or zero, or a filter went \
+                 unstable. Clamp inputs on every path a stepped param selects.",
+            );
+        }
+        if st.denormal + st_r.denormal > 0 {
+            return Check::fail(
+                "output",
+                format!(
+                    "{} denormal samples with {name}",
+                    st.denormal + st_r.denormal
+                ),
+                "Flush tiny values to zero in this choice's feedback paths (filter states, delay lines).",
+            );
+        }
+        if st.peak.max(st_r.peak) > PEAK_MAX || st.rms.max(st_r.rms) > RMS_MAX {
+            return Check::fail(
+                "output",
+                format!(
+                    "{name}: peak {:.3} rms {:.3} (limits {PEAK_MAX} / {RMS_MAX}): driving the master clipper",
+                    st.peak.max(st_r.peak),
+                    st.rms.max(st_r.rms)
+                ),
+                "Level-match the choices (a per-choice gain table next to the labels): a chord and \
+                 stolen voices must stay clear of the master soft clip whatever is selected.",
+            );
+        }
+        if st.peak < PEAK_MIN {
+            return Check::fail(
+                "output",
+                format!("{name}: peak {:.4} < {PEAK_MIN}: nearly silent", st.peak),
+                "Every choice should sound at default params (or drop the choice).",
+            );
+        }
+    }
+    let swept = if choices.is_empty() {
+        String::new()
+    } else {
+        format!("; {} stepped choices each clean and audible", choices.len())
+    };
     Check::pass(
         "output",
-        format!("{peaks}; clean at default/min/max params"),
+        format!("{peaks}; clean at default/min/max params{swept}"),
     )
 }
 
@@ -366,8 +418,22 @@ pub fn realtime(entry: &'static ModuleEntry) -> Check {
     }
     let d = entry.desc;
     let mut total = (0usize, 0usize);
-    for norm in [None, Some(0.0), Some(1.0)] {
-        let script = rig::standard(d, norm);
+    let mut scripts: Vec<(String, Script)> = [
+        ("defaults", None),
+        ("all params 0", Some(0.0)),
+        ("all params 1", Some(1.0)),
+    ]
+    .into_iter()
+    .map(|(name, norm)| (name.to_string(), rig::standard(d, norm)))
+    .collect();
+    let choices = rig::stepped_choices(d);
+    scripts.extend(
+        choices
+            .iter()
+            .map(|c| (format!("stepped {}", c.name()), rig::choice_script(d, c))),
+    );
+    let mut culprits: Vec<String> = Vec::new();
+    for (name, script) in scripts {
         let (mut engine, _shared) = match rig::new_engine(entry) {
             Ok(e) => e,
             Err(e) => return Check::fail("realtime", e, "The host could not start the module."),
@@ -380,6 +446,9 @@ pub fn realtime(entry: &'static ModuleEntry) -> Check {
                 engine.process(&mut l, &mut r);
             }
         });
+        if n > 0 {
+            culprits.push(name);
+        }
         total.0 += n;
         total.1 += bytes;
     }
@@ -387,8 +456,10 @@ pub fn realtime(entry: &'static ModuleEntry) -> Check {
         return Check::fail(
             "realtime",
             format!(
-                "{} allocations/frees ({} bytes) inside process/start/reset",
-                total.0, total.1
+                "{} allocations/frees ({} bytes) inside process/start/reset (in: {})",
+                total.0,
+                total.1,
+                culprits.join(", ")
             ),
             "The audio thread must not allocate or free. Typical culprits: Vec::new/push/resize, \
              Box::new, String/format!, .clone() or .collect() of a Vec, dropping a Vec. Allocate \
@@ -397,7 +468,10 @@ pub fn realtime(entry: &'static ModuleEntry) -> Check {
     }
     Check::pass(
         "realtime",
-        "no allocation or free in process/start/reset (3 scripts, 64-frame callbacks)",
+        format!(
+            "no allocation or free in process/start/reset (3 scripts + {} stepped choices, 64-frame callbacks)",
+            choices.len()
+        ),
     )
 }
 
@@ -898,24 +972,47 @@ pub fn cpu(entry: &'static ModuleEntry) -> Check {
     for k in 0..v as u64 {
         s = s.at_frame(0, Ev::On(1 + k, (k as i16) * 2 + 1));
     }
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let (mut engine, _sh) = match rig::new_engine(entry) {
-            Ok(e) => e,
-            Err(e) => return Check::fail("cpu", e, "The host could not start the module."),
-        };
-        rig::queue(&mut engine, &s);
-        let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
-        let t = Instant::now();
-        for _ in 0..s.len / 64 {
-            engine.process(&mut l, &mut r);
+    // best of `reps` renders of `script`, as percent of a core per voice
+    let measure = |script: &Script, reps: usize| -> Result<f64, String> {
+        let mut best = f64::MAX;
+        for _ in 0..reps {
+            let (mut engine, _sh) = rig::new_engine(entry)?;
+            rig::queue(&mut engine, script);
+            let (mut l, mut r) = ([0.0f32; 64], [0.0f32; 64]);
+            let t = Instant::now();
+            for _ in 0..script.len / 64 {
+                engine.process(&mut l, &mut r);
+            }
+            best = best.min(t.elapsed().as_secs_f64());
         }
-        best = best.min(t.elapsed().as_secs_f64());
+        Ok(best / (script.len as f64 / SR as f64) * 100.0 / v as f64)
+    };
+    let mut pct = match measure(&s, 3) {
+        Ok(p) => p,
+        Err(e) => return Check::fail("cpu", e, "The host could not start the module."),
+    };
+    // the same, with every voice held on each choice of each stepped param: the dearest
+    // choice (a model, a mode) is the one that sets the budget
+    let mut worst = String::new();
+    for c in rig::stepped_choices(d) {
+        let mut cs = Script::new(1.0).at_frame(
+            0,
+            Ev::Param(c.param, d.params[c.param].to_norm(c.index as f32)),
+        );
+        for k in 0..v as u64 {
+            cs = cs.at_frame(0, Ev::On(1 + k, (k as i16) * 2 + 1));
+        }
+        match measure(&cs, 2) {
+            Ok(p) if p > pct => {
+                pct = p;
+                worst = format!(" (worst: {})", c.name());
+            }
+            Ok(_) => {}
+            Err(e) => return Check::fail("cpu", e, "The host could not start the module."),
+        }
     }
-    let _ = d;
-    let pct = best / (s.len as f64 / SR as f64) * 100.0 / v as f64;
     let summary = format!(
-        "{pct:.2}% of a core per voice at 48 kHz ({v} voices: {:.1}%), budget {CPU_PCT_PER_VOICE}%",
+        "{pct:.2}% of a core per voice at 48 kHz{worst} ({v} voices: {:.1}%), budget {CPU_PCT_PER_VOICE}%",
         pct * v as f64
     );
     if pct as f32 > CPU_PCT_PER_VOICE {
