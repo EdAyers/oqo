@@ -8,7 +8,8 @@
 //!          --colour <id> --space <id> --glue <id> (effects: colour and space per track, glue on the master; default none = bypass; press a slot's number key again (or touch an empty slot's page) to pick its module live)
 //!          --palm auto|size|edge|keys|travel|off (palm rejection on the trackpad, default auto; see docs/palm-rejection.md)
 //!          --picker map|list (the modulation target picker; the grave key toggles it live)
-//!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest
+//!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --kiosk --no-touch --no-log --selftest
+//!          --kiosk (while focused: hide Dock + menu bar, block cmd-tab and gesture events; off by default, see crates/oqo-edge/src/kiosk.rs)
 //!   oqo replay <log.jsonl> [--wav out.wav] [--png-dir dir] [--png-every 0.5] [--size 1920x1080]
 //!   oqo synth <out.jsonl> [--seq|--mod]  write the deterministic demo session (the test fixture); --seq: the chord > arp one, --mod: the wobble bass
 //!   oqo modules                      list the registered modules
@@ -40,7 +41,7 @@ usage: oqo [flags]                       windowed instrument (Esc grabs/releases
        oqo modules                       list the registered modules
        oqo unlock                        re-couple the cursor (panic button)
        oqo --help                        this text
-flags: --fullscreen  --secs N (quit by itself)  --vol 0.5  --buffer 64  --haptics  --no-touch  --no-log  --selftest
+flags: --fullscreen  --secs N (quit by itself)  --vol 0.5  --buffer 64  --haptics  --kiosk  --no-touch  --no-log  --selftest
        --module <id>  --shape <id>  --play <id>  --mod1/--mod2/--mod3 <id>  --no-mod
        --colour <id>  --space <id>  --glue <id>  --palm auto|size|edge|keys|travel|off  --picker map|list
 (the header of crates/oqo/src/main.rs describes each flag)";
@@ -360,6 +361,7 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     let no_log = a.flag("--no-log");
     let selftest = a.flag("--selftest");
     let haptics = a.flag("--haptics");
+    let kiosk = a.flag("--kiosk");
     a.done(0)?;
     if let Some(i) = oqo_edge::hal::default_output()
         && i.transport.is_some_and(|t| t.is_bluetooth())
@@ -421,6 +423,7 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
             title: "oqo".into(),
             windowed: !fullscreen,
             secs,
+            kiosk,
         },
         tx.clone(),
         &mut front,

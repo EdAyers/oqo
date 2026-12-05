@@ -42,6 +42,8 @@ pub struct WindowConfig {
     pub windowed: bool,
     /// Close by itself after this many seconds (`--secs`).
     pub secs: Option<f64>,
+    /// `--kiosk`: hide the Dock/menu bar, block cmd-tab and gesture events while focused.
+    pub kiosk: bool,
 }
 
 enum UserEvent {
@@ -92,9 +94,12 @@ impl Window {
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |i| {
             cursor::set_decoupled(false);
+            crate::kiosk::release();
             prev(i)
         }));
+        let kiosk = cfg.kiosk.then(crate::kiosk::Kiosk::start);
         let mut app = App {
+            kiosk,
             cfg,
             tx,
             frontend,
@@ -109,6 +114,9 @@ impl Window {
         };
         let r = self.ev.run_app(&mut app);
         cursor::set_decoupled(false);
+        if let Some(k) = app.kiosk.as_mut() {
+            k.release();
+        }
         r.map_err(|e| e.to_string())?;
         Ok(app.stats)
     }
@@ -122,6 +130,7 @@ struct Gfx {
 }
 
 struct App<'a> {
+    kiosk: Option<crate::kiosk::Kiosk>,
     cfg: WindowConfig,
     tx: Sender<InputEvent>,
     frontend: &'a mut dyn Frontend,
@@ -241,6 +250,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
             r,
         });
         self.sync_capture();
+        if let Some(k) = self.kiosk.as_mut() {
+            k.set_focused(self.focused);
+        }
     }
 
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
@@ -260,6 +272,9 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     }
                 }
                 self.sync_capture();
+                if let Some(k) = self.kiosk.as_mut() {
+                    k.set_focused(f);
+                }
             }
             WindowEvent::Resized(s) if s.width > 0 && s.height > 0 => {
                 if let Some(g) = self.gfx.as_mut() {
@@ -299,5 +314,8 @@ impl ApplicationHandler<UserEvent> for App<'_> {
     /// Also runs when the system menu's Quit (cmd-q) terminates the app.
     fn exiting(&mut self, _el: &ActiveEventLoop) {
         cursor::set_decoupled(false);
+        if let Some(k) = self.kiosk.as_mut() {
+            k.release();
+        }
     }
 }

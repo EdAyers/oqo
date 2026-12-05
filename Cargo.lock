@@ -1471,6 +1471,8 @@ version = "0.0.0"
 dependencies = [
  "assert_no_alloc",
  "cpal",
+ "objc2-app-kit",
+ "objc2-foundation 0.2.2",
  "oqo-gfx",
  "oqo-io",
  "pollster",

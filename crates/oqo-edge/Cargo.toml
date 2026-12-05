@@ -15,3 +15,7 @@ oqo-io = { path = "../oqo-io" }
 pollster = "0.4"
 wgpu = "24"
 winit = "0.30"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation = { version = "0.2", default-features = false }
+objc2-app-kit = { version = "0.2", default-features = false, features = ["NSApplication"] }
