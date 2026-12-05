@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0–M4 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + scale + chord → arp); M3/M4 await Ed's ears. Next: M5 modulation (target-assignment UX needs Ed).
+> **Status:** Phase 2 in progress. M0–M4 done (contract, engine, authoring, ENV/SETTINGS + voice modes, clock + scale + chord → arp); Ed played M3/M4: good. Next: M5 modulation (target-assignment UX needs Ed).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -347,8 +347,8 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
   harness for every module (offline render, NaN/level, each param audibly
   matters, viz PNG, no allocation), a doc a fresh agent can follow. Proof: an
   agent writes a second module in one sitting.
-- **M3 — Envelope page + voice modes** (poly / mono / legato / glide). ✅ (built; Ed to try)
-- **M4 — Sequencer kind.** Scale degrees, a clock, arp, chord → arp chain. ✅ (built; Ed to try)
+- **M3 — Envelope page + voice modes** (poly / mono / legato / glide). ✅ (Ed: good)
+- **M4 — Sequencer kind.** Scale degrees, a clock, arp, chord → arp chain. ✅ (Ed: good)
 - **M5 — Modulation.** Modulator kind, 2–3 slots per track, prototype the
   target-assignment UX.
 - **M6 — Effect slots** (colour, space, master glue) with click-free swaps.

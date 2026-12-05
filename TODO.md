@@ -8,11 +8,14 @@ their track file and the lead copies them here on merge.
 - [x] M0: module contract v1 (`docs/modules.md`, `crates/oqo-module`), fit-tested against 8 modules; Ed accepted all recommendations.
 - [x] M1: engine skeleton (`just run`): SAW module on the real host, windowed, Esc toggles capture, replay → WAV + PNG; latency unchanged (~2.3ms).
 - [x] M2: module authoring workflow: `just new-module`, `just module`, automatic harness in `just check`, `docs/writing-modules.md`. Proven by a fresh agent writing `fm` from the doc alone.
-- [ ] Ed: listen to `just run --module fm` (index follows the host ADSR).
+- [x] Ed listened to fm: sounds great.
 - [x] M3: ENV page (host ADSR) + shift → SETTINGS (mode, glide, voices, bend); host poly/mono/legato/glide, 3ms steal fade; harness `modes` check.
-- [ ] Ed: try M3 (`just run --module saw`), see Try it in `plans/voices.md`. Check: MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
+- [x] Ed tried M3: works; shift-on-ENV stays hold-to-peek.
+- [ ] MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
 - [x] M4: clock + SONG page (tempo strip, tap tempo, key, scale), two sequencer slots, `chord` + `arp` modules, sequencer harness + template.
-- [ ] Ed: try M4 (`just run --module saw --shape chord --play arp --vol 0.1`), see Try it in `plans/sequencers.md`.
+- [x] Ed tried M4: sounds great.
+- [ ] Chord: re-voice sounding notes live when params change (Ed nit).
+- [ ] Arp first-note lag: tune later (key-sync vs quantise, see what other arps do).
 - [ ] Trackpad click as the module action (Space is a stand-in).
 - [ ] Force-release a sequencer slot's sounding notes on swap (M6).
 - [ ] M5: modulation (modulators, 2–3 slots per track, assignment UX prototype).
@@ -52,3 +55,8 @@ their track file and the lead copies them here on merge.
 - [ ] Add `sccache` if per-worktree builds get slow.
 - [ ] Real-time safety check: `assert_no_alloc` in lab-audio; rtsan for locks/syscalls in Phase 2.
 - [x] `just try <name>` convention: runs crate `lab-<name>`.
+
+## more todos
+
+- [ ] it's very easy to catch the trackpad with my palm and change parameters 1 and 4 when pressing keys, might need a rethink about absolute positioning and gesture lab.
+- [ ] clicking seems to send the window to the background

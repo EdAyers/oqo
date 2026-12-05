@@ -1,6 +1,6 @@
 # Sequencer kind (Phase 2, M4)
 
-> **Status:** built, waiting on Ed's ears (headless verification done; screen was locked, so no live run). **Branch:** sequencers
+> **Status:** done, Ed played it.
 
 ## Goal
 Notes become scale-aware events that flow through two fixed sequencer slots
@@ -164,6 +164,9 @@ and `just module chord` / `just module arp` (PNGs + demo.wav in `scratch/modules
     that land together, e.g. a huge replay chord, drops the rest and counts them).
 
 ## Decisions / feedback
+- Ed (play-test): chord → arp sounds great, all working.
+- First-note arp lag is noticeable; fine for now, tune later (check the usual arp convention: key-sync restart vs grid quantise).
+- Nit: chord should re-voice sounding notes when its params move, not only on the next key press.
 - Live run skipped: the Mac screen was locked while I worked. Everything else (engine, session,
   harness, replay WAV/PNG) was verified headless. `live::start_audio` / `LiveFront` were changed
   to take a `Track`; they compile and are covered by the same engine/session code, but no one has

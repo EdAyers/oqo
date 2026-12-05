@@ -1,6 +1,6 @@
 # Envelope page + voice modes (Phase 2, M3)
 
-> **Status:** built, waiting on Ed's ears (Try it below). **Branch:** voices
+> **Status:** done, Ed played it.
 
 ## Goal
 Every `Voiced` instrument with `EnvPolicy::Host` gets the host ENV page
@@ -95,3 +95,4 @@ Folded into `docs/modules.md` as amendments 11-16 and §6 wording (lead: review 
 Module authors are affected only by (1) and (3), as notes in `docs/writing-modules.md`.
 
 ## Decisions / feedback
+- Ed (play-test): all voice/SETTINGS stuff works as far as he can tell. Shift on ENV is hold-to-peek, **must not latch**. FM sounds great.
