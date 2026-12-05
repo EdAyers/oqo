@@ -16,7 +16,8 @@ their track file and the lead copies them here on merge.
 - [x] Ed tried M4: sounds great.
 - [x] Chord: re-voices sounding notes live when params change.
 - [ ] Arp first-note lag: tune later (key-sync vs quantise, see what other arps do).
-- [ ] Trackpad click as the module action (Space is a stand-in).
+- [x] Trackpad click = the module action (Space kept as alias); a click can't nudge strips; cursor parked in oqo's window so clicks never background it.
+- [ ] Ed: try the click (Try it in `plans/click.md`).
 - [x] Force-release a sequencer slot's sounding notes on swap (M6).
 - [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
 - [x] Ed tried M5: works; keep the 2D map, drop the list variant.
