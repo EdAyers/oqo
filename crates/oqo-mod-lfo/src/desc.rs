@@ -1,4 +1,6 @@
-use oqo_module::{ActionDesc, Curve, Kind, ModuleDesc, PageDesc, ParamDesc, Polarity, Unit};
+use oqo_module::{
+    ActionDesc, Curve, DetentDomain, Detents, Kind, ModuleDesc, PageDesc, ParamDesc, Polarity, Unit,
+};
 
 /// The tempo divisions RATE snaps to (magnetic detents), longest first.
 /// "3/4" and "1/3" are fractions of a bar (3 and 4/3 beats at 4/4).
@@ -33,8 +35,17 @@ pub const SHAPES: [&str; 6] = ["SIN", "TRI", "SAW", "SQR", "S&H", "SMOOTH"];
 // is free Hz. Its mapping never changes; only the LFO's own behaviour near a detent does.
 // SKEW bends the cycle (pulse width for SQR, ramp direction for TRI,
 // when the step happens for SMOOTH) and does nothing to S&H.
+/// The strip draws, labels and clicks these: the same tables as `snap`.
+static DETENTS: Detents = Detents {
+    labels: &DIVS,
+    beats: &DIV_BEATS,
+    capture: CAPTURE,
+    domain: DetentDomain::RateHz,
+};
+
 static PARAMS: [ParamDesc; 4] = [
-    ParamDesc::continuous("rate", "RATE", 0.05, 20.0, Curve::Exp, Unit::Hz, 2.0),
+    ParamDesc::continuous("rate", "RATE", 0.05, 20.0, Curve::Exp, Unit::Hz, 2.0)
+        .with_detents(&DETENTS),
     ParamDesc::stepped("shape", "SHAPE", &SHAPES, 0),
     ParamDesc::bipolar("skew", "SKEW", 1.0, Curve::Linear, Unit::None),
     ParamDesc::cyclic("phase", "PHASE", 360.0, Unit::Degrees),
@@ -81,6 +92,17 @@ mod tests {
     use super::*;
 
     /// The detents on the strip: capture windows must not touch and must leave free Hz.
+    #[test]
+    fn the_strip_hint_agrees_with_the_snap() {
+        let d = PARAMS[0].detents.expect("RATE declares its detents");
+        for bpm in [60.0, 120.0, 150.0] {
+            for hz in [0.3f32, 0.66, 1.0, 1.5, 2.0, 3.1, 4.0, 6.0, 8.0, 12.0] {
+                assert_eq!(d.find(hz, bpm), snap(hz, bpm), "{hz} Hz at {bpm} bpm");
+            }
+        }
+        assert_eq!(d.find(2.0, 120.0).map(|i| DIVS[i]), Some("1/4"));
+    }
+
     #[test]
     fn detent_gaps_stay_uncluttered() {
         let mut ratios: Vec<f64> = DIV_BEATS.to_vec();
