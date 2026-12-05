@@ -17,7 +17,7 @@ their track file and the lead copies them here on merge.
 - [x] Chord: re-voices sounding notes live when params change.
 - [ ] Arp first-note lag: tune later (key-sync vs quantise, see what other arps do).
 - [ ] Trackpad click as the module action (Space is a stand-in).
-- [ ] Force-release a sequencer slot's sounding notes on swap (M6).
+- [x] Force-release a sequencer slot's sounding notes on swap (M6).
 - [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
 - [x] Ed tried M5: works; keep the 2D map, drop the list variant.
 - [x] One engine page of 4 params per module (enforced by validate); LFO RATE+SYNC → one RATE with tempo detents.
@@ -52,7 +52,7 @@ their track file and the lead copies them here on merge.
 - [ ] `oqo --help` (unknown flags currently launch the app).
 
 - [ ] Numeric values for stepped params (`Stepped { labels, values }`) so DSP and view share one table.
-- [ ] Harness for sequencer/effect/modulator kinds as they land (M4–M6).
+- [x] Harness for sequencer/effect/modulator kinds (M4–M6).
 - [ ] Bump wgpu (silenced `block` future-incompat note in `.cargo/config.toml`).
 
 - [ ] `just verify-live`: run `oqo --selftest`, fail if key → CoreAudio p50 > 4 ms.
