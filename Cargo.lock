@@ -477,6 +477,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dyn-clone"
+version = "1.0.20"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
+
+[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1018,6 +1024,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mi-plaits-dsp"
+version = "0.1.0"
+dependencies = [
+ "dyn-clone",
+ "num-traits",
+ "spin",
+]
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1116,6 +1131,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
+ "libm",
 ]
 
 [[package]]
@@ -1583,6 +1599,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oqo-mod-plaits"
+version = "0.0.0"
+dependencies = [
+ "assert_no_alloc",
+ "mi-plaits-dsp",
+ "oqo-engine",
+ "oqo-module",
+]
+
+[[package]]
 name = "oqo-mod-saw"
 version = "0.0.0"
 dependencies = [
@@ -1634,6 +1660,7 @@ dependencies = [
  "oqo-mod-fm",
  "oqo-mod-glue",
  "oqo-mod-lfo",
+ "oqo-mod-plaits",
  "oqo-mod-saw",
  "oqo-module",
 ]
@@ -2088,6 +2115,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dd538fb6910ac1099850255cf94a94df6551fbdd602454387d0adb2d1ca6dead"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "spin"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0134f9043ed38b087ac4f7d4af44c79e2c9e5094421fe3164f435ce585953b10"
+dependencies = [
+ "lock_api",
 ]
 
 [[package]]

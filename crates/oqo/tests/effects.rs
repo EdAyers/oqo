@@ -200,7 +200,7 @@ fn the_picker_swaps_modules_live_and_everything_comes_back_to_be_freed_off_the_a
     b.key(2300.0, Key::LeftShift, true);
     pick(&mut b, 2320.0, Key::Digit0, 2, 0.75); // shift+0: GLUE in
     b.key(2750.0, Key::LeftShift, false);
-    pick(&mut b, 2800.0, Key::Digit3, 2, 0.75); // the instrument (it is on page 3 only after a trip): saw -> fm
+    pick(&mut b, 2800.0, Key::Digit3, 2, 0.5); // the instrument (it is on page 3 only after a trip): saw -> fm (middle of three cards: saw, fm, plaits)
     pick(&mut b, 3300.0, Key::Digit3, 1, 0.25); // fm -> saw
     b.key(4000.0, Key::Z, false);
     b.evs.sort_by_key(|e| e.t().0);

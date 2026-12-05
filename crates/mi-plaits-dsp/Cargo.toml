@@ -1,0 +1,19 @@
+[package]
+name = "mi-plaits-dsp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Vendored: Rust port of the Mutable Instruments Plaits DSP (see VENDORED.md)"
+
+# Third-party code, kept as published: not held to the oqo lint set.
+[lints.clippy]
+all = { level = "allow", priority = -1 }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "allow"
+
+[dependencies]
+dyn-clone = "1.0.17"
+num-traits = { version = "0.2", default-features = false, features = ["libm"] }
+spin = { version = "0.12.1", features = ["once"] }

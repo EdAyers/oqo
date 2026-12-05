@@ -17,6 +17,7 @@ static A: assert_no_alloc::AllocDisabler = assert_no_alloc::AllocDisabler;
 const SR: u32 = 48_000;
 const DRIVE_X: f32 = 0.75; // the right card of a two-card picker
 const EMPTY_X: f32 = 0.25;
+const FM_X: f32 = 0.5; // the FM card of the instrument picker (three cards: saw, fm, plaits)
 
 fn saw() -> &'static oqo_module::ModuleEntry {
     &DEFAULT_MODULE
@@ -123,7 +124,11 @@ fn every_slot_kind_opens_with_the_right_cards() {
     let want: [(Key, bool, &[Option<&str>]); 8] = [
         (Key::Digit1, false, &[None, Some("CHORD"), Some("ARP")]),
         (Key::Digit2, false, &[None, Some("CHORD"), Some("ARP")]),
-        (Key::Digit3, false, &[Some("SAW"), Some("FM")]),
+        (
+            Key::Digit3,
+            false,
+            &[Some("SAW"), Some("FM"), Some("PLAITS")],
+        ),
         (Key::Digit5, false, &[None, Some("DRIVE")]),
         (Key::Digit6, false, &[None, Some("DELAY")]),
         (Key::Digit7, false, &[None, Some("LFO")]),
@@ -290,7 +295,7 @@ fn cancel_puts_the_original_back_params_and_modulator_target_exactly() {
         tap(&mut b, 940.0, Key::Digit3);
         tap(&mut b, 1000.0, Key::Digit3);
         // hear FM (which has no CUTOFF: the TARGET goes OFF while it is loaded)
-        b.path(1100.0, 1, &[(0.0, DRIVE_X, 0.5), (200.0, DRIVE_X, 0.5)]);
+        b.path(1100.0, 1, &[(0.0, FM_X, 0.5), (200.0, FM_X, 0.5)]);
         // (the path lifts; so hold the finger with a long path and cancel before it ends)
         b.evs.truncate(b.evs.len() - 2);
         let t_cancel = 1100.0 + 150.0;
@@ -365,8 +370,8 @@ fn hopping_through_another_module_and_back_keeps_params_and_targets_like_never_l
         1200.0,
         1,
         &[
-            (0.0, DRIVE_X, 0.5),
-            (150.0, DRIVE_X, 0.5),
+            (0.0, FM_X, 0.5),
+            (150.0, FM_X, 0.5),
             (160.0, EMPTY_X, 0.5),
             (330.0, EMPTY_X, 0.5),
         ],
@@ -395,7 +400,7 @@ fn committing_to_another_module_carries_shared_params_by_id_and_drops_what_has_n
     tap(&mut b, 480.0, Key::Digit4);
     tap(&mut b, 520.0, Key::Digit3);
     tap(&mut b, 560.0, Key::Digit3);
-    b.path(600.0, 1, &[(0.0, DRIVE_X, 0.5), (200.0, DRIVE_X, 0.5)]);
+    b.path(600.0, 1, &[(0.0, FM_X, 0.5), (200.0, FM_X, 0.5)]);
     run(&mut s, &b.evs);
     assert_eq!(s.desc.id, "fm");
     assert_eq!(
