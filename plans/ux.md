@@ -76,7 +76,7 @@ just run --shape chord --play arp --colour drive --space delay --glue glue --hap
 1. **Numbers.** Press 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 and shift+0 from anywhere: each goes to the
    same page every time (tab bar shows the numbers; the lit tab is where you are). 1 CHORD,
    2 ARP, 3 SOUND, 4 ENV, 5 DRIVE, 6 ECHO, 7/8/9 modulators, 0 SONG, shift+0 GLUE. Hold shift
-   with 4 (SETTINGS) or 7 (ROUTING). Try an empty slot (`just run`, then 1, 5, 9): a blank page
+   with 4 (SETTINGS) or 7 (ROUTING). Try an empty slot (`just run`, then 1 or 5): a blank page
    telling you what fits. Do you still reach for the arrows? (They still step; see below.)
 2. **Modulate.** Hold 7, touch any strip: LFO 1 aims there and the screen lands on ROUTING.
    Release without touching: you go to the LFO's page. Does the page turn waiting for key-up
