@@ -62,4 +62,5 @@ their track file and the lead copies them here on merge.
 ## more todos
 
 - [ ] it's very easy to catch the trackpad with my palm and change parameters 1 and 4 when pressing keys, might need a rethink about absolute positioning and gesture lab.
-- [ ] clicking seems to send the window to the background
+- [ ] while pressure shouldn't control anything it did look cool to have the radius of the touch cursor depend on pressure.
+- [ ] please remove the border pulsing on the beat, i agree it's nice to have some visual cue of what the tempo is but I think can be added later with some experimentation.
