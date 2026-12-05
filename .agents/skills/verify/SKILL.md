@@ -50,6 +50,15 @@ Limits: it shows the render path, not what the compositor/display does
 the windowed stats. Pattern for the real app: a `render(scene, t) -> RGBA`
 function that is the same code path the window uses, plus a CLI flag.
 
+## Judging a touch filter on Ed's real logs
+
+`just palm scratch/oqo-*.jsonl` replays every recorded log through each `--palm` mode and
+prints contacts rejected, palms caught and real drags lost (labels come from the touch data,
+not from the mode). `python3 scripts/palm_analysis.py` prints the contact statistics. A
+trimmed fixture of real contacts is tested in `crates/oqo/tests/palm.rs`. Same recipe for any
+future gesture filter: log first, numbers second, thresholds last. (Logs cut short by a
+crash end in half a line: `oqo::load_log_lenient`.)
+
 ## What you can't verify
 
 Feel, sound quality, latency *perception*, joy. Don't guess. Give Ed a

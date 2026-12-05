@@ -1,6 +1,6 @@
 # UX pass: numbered pages, palm rejection, small fixes (before M7)
 
-> **Status:** in progress. **Branch:** ux
+> **Status:** built, waiting on Ed's try. **Branch:** ux
 
 ## Goal
 Ed's play-testing notes (TODO.md "more todos" + recent feedback), done before
@@ -56,17 +56,102 @@ A parallel worker (branch `lfo-tweaks`) edits `crates/oqo-mod-lfo` only
 detent list through whatever hint you add, so new detents just work.
 
 ## Done when
-- [ ] Numbered pages + re-homed shortcut + footer, tests via replayed key logs.
-- [ ] Palm analysis written up with numbers; filter default justified;
+- [x] Numbered pages + re-homed shortcut + footer, tests via replayed key logs.
+- [x] Palm analysis written up with numbers; filter default justified;
       tested against Ed's logs.
-- [ ] Beat pulse gone; pressure cursor; detent labels + click.
-- [ ] Fixtures regenerated, `just check` green, PNGs looked at.
+- [x] Beat pulse gone; pressure cursor; detent labels + click.
+- [x] Fixtures regenerated, `just check` green, PNGs looked at.
 - [ ] Try it checklist for Ed with alternatives.
 
 ## Try it (for Ed)
 
+Everything below is feel, which only you can judge. Quiet start: `--vol 0.1`.
+
+```
+just run --shape chord --play arp --colour drive --space delay --glue glue --haptics
+```
+
+(`--haptics` is the existing flag; detent clicks ride on it, like the stepped-param ticks.)
+
+1. **Numbers.** Press 1, 2, 3, 4, 5, 6, 7, 8, 9, 0 and shift+0 from anywhere: each goes to the
+   same page every time (tab bar shows the numbers; the lit tab is where you are). 1 CHORD,
+   2 ARP, 3 SOUND, 4 ENV, 5 DRIVE, 6 ECHO, 7/8/9 modulators, 0 SONG, shift+0 GLUE. Hold shift
+   with 4 (SETTINGS) or 7 (ROUTING). Try an empty slot (`just run`, then 1, 5, 9): a blank page
+   telling you what fits. Do you still reach for the arrows? (They still step; see below.)
+2. **Modulate.** Hold 7, touch any strip: LFO 1 aims there and the screen lands on ROUTING.
+   Release without touching: you go to the LFO's page. Does the page turn waiting for key-up
+   feel late? (Alternative: turn at once, aim by touching *then* the key; say if you want it.)
+3. **Palm.** Rest the heel of your left hand on the pad's lower left while playing keys:
+   strip 1 should stay put and a dim ring shows the ignored contact. Same for the right edge.
+   Real drags on strips 1 and 4 must still work, including right at the edge. If wrong, try
+   `--palm size` (size only), `--palm edge` (anything at the edge), `--palm travel` (a touch does
+   nothing until it moves: taps no longer set a value), `--palm keys` (ignore touches just
+   after a note), `--palm off` (the old behaviour). Numbers: `docs/palm-rejection.md`.
+4. **Pressure cursor.** Press harder on the pad: the touch ring grows (visual only).
+5. **No border pulse.** The beat no longer pulses the screen edge.
+6. **Detents.** On 6 (delay) slide TIME: the strip says "1/8", "1/4." etc. as you catch
+   a division, ticks mark them, and with `--haptics` it clicks. (LFO RATE shows no label until
+   the one-line merge noted under Contract changes.)
+7. **Footer** fits and lists the new keys; while holding 7/8/9 it says what the touch will do.
+
 ## Assumptions
 
+- **Page map** is the recommended one, unchanged: 1 shape, 2 play, 3 instrument, 4 ENV, 5 colour,
+  6 space, 7/8/9 modulators, 0 SONG. Glue = **shift+0** (SONG has no shift layer, so shift is free
+  there). Alternatives: glue on `-`/`=` (taken by swap) or on a key right of 0. ENV on 4 and the
+  modulators on 7-9 keep "signal order" with a gap for sound design later.
+- **A module with no host envelope** (EnvPolicy::Own) has SETTINGS as an ordinary page, so key 4
+  goes there; with neither, 4 does nothing.
+- **←/→ kept** as secondary ring stepping (harmless: they step the same ring as before);
+  **Up/Down and shift+←/→ removed** (their jobs are 5/6/shift+0 and 4/0). Alternative: remove
+  ←/→ too if you want a single way.
+- **Empty slots are blank pages** (shape, play, colour, space, glue, modulators), outside the
+  ring, where M7's picker will open. `=`/`-` and Space do nothing on a blank sequencer or
+  modulator page (the picker's job); effects keep their `=`/`-` fill.
+- **A tap on 7/8/9 joins a filled-but-dormant modulator** (its pages appear). Going there aims
+  nothing; the LFO stays silent until aimed.
+- **The modulator shortcut turns the page on key release**, only if no touch used the key (the
+  touch needs the page you were on). Alternative above.
+- **Palm default = `auto`**: contact length >= 11 mm at touch-down (or >= 16 mm later) is a palm,
+  or >= 9.5 mm within 0.03 of an edge. Backed by the logs (docs/palm-rejection.md): palms are
+  12-18 mm and fingers 7-9 mm; a third of all contacts are a palm at the left edge. It rejected
+  all 244 palm-like contacts and 0 of 334 real drags; palm-caused writes to strips 1/4 drop from
+  46,933 to 26,038. Rejected contacts latch until they lift and show as dim rings. No ground
+  truth exists, so the thresholds (`PALM_MM`, `EDGE` in `palm.rs`) are Ed's to tune by feel.
+- **Taps and "no jump"**: in `travel` mode an absolute strip takes the finger's position when it
+  starts to count (the finger has moved >= 0.04), not the touch-down point. Not the default.
+- **Haptic click for detents is behind `--haptics`** like the stepped-param tick (default off, as
+  it was). Alternative: default on.
+- **Pressure ring**: radius 3.5 + 8.5*sqrt(p/150) dots (150 = p90 of Ed's logs).
+- **Detent label replaces the number** while on a detent; the strip draws one tick per detent
+  (the caught one long). 15 delay ticks are busy but readable; drop them if not.
+- **Beat pulse removed at the source** (`Scene.pulse` stays 0; gfx untouched).
+
 ## Contract changes
+
+- `oqo_module::ParamDesc` gains `detents: Option<&'static Detents>` (additive; the const
+  constructors set `None`; `with_detents`). New `Detents` and `DetentDomain` (`Beats`, `RateHz`),
+  `Detents::find/plain`; `ModuleDesc::validate` checks them. Proposed wording is in
+  `docs/modules.md` ("Amendments from the UX pass"): the table is a display/haptic hint, the
+  module's DSP still does the locking and must use the same table.
+- **For the lead after both branches merge**: in `crates/oqo-mod-lfo/src/desc.rs` add
+  `static DETENTS: Detents = Detents { labels: &DIVS, beats: &DIV_BEATS, capture: CAPTURE,
+  domain: DetentDomain::RateHz };` and `.with_detents(&DETENTS)` on RATE (I did not touch that
+  crate). `snap()` there and `Detents::find` use the same window (ratio within CAPTURE), so
+  extra detents `lfo-tweaks` adds are labelled automatically.
+- Key map (session): see "Amendments from the UX pass" in `docs/modules.md`; `docs/writing-modules.md`
+  updated. The roadmap's "Keyboard" section needs the lead's edit (page keys = number row).
+- Not a contract change but visible: the session now has blank pages for empty seq/modulator
+  slots, so `pages` lists grew (tests updated); `Track` has a `palm` field and `oqo` has
+  `--palm`, `oqo palm <logs>` and `just palm`.
+
+## Notes for later
+
+- **TODO (Ed's note): a tempo cue.** The border beat pulse is gone; Ed agrees some visual
+  tempo cue is nice and wants it added later with experimentation (ideas: a quiet tick on the
+  header, the play-sequencer's step lights).
+- The picker (M7) can now open from a blank slot page (`Slot` + `is_blank`).
+- Hold 7/8/9 + touch needs a page with params under the finger; on a blank page it does nothing
+  and the release then goes to that modulator's page.
 
 ## Decisions / feedback
