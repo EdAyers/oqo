@@ -477,6 +477,8 @@ pub struct Session {
     pub last_t: Nanos,
     pub n_touch_frames: u64,
     pub n_keys: u64,
+    /// Trackpad clicks (presses) seen.
+    pub n_clicks: u64,
 }
 
 impl Session {
@@ -554,6 +556,7 @@ impl Session {
             last_t: Nanos(0),
             n_touch_frames: 0,
             n_keys: 0,
+            n_clicks: 0,
         }
     }
 
@@ -838,6 +841,7 @@ impl Session {
     fn click_event(&mut self, down: bool, out: &mut Vec<Command>) {
         if down {
             if self.captured {
+                self.n_clicks += 1;
                 self.action_down(ClickSrc::Trackpad, out);
             }
         } else {

@@ -168,9 +168,10 @@ impl App<'_> {
     }
 
     /// The trackpad click, only while oqo owns the trackpad (cursor decoupled): otherwise it
-    /// is an ordinary click for the system. A release is always passed on after a press.
-    fn send_click(&mut self, down: bool) {
-        if down == self.click_down || (down && !self.captured) {
+    /// is an ordinary click for the system (`forced`: the self-test's, which may run unfocused).
+    /// A release is always passed on after a press.
+    fn send_click(&mut self, down: bool, forced: bool) {
+        if down == self.click_down || (down && !self.captured && !forced) {
             return;
         }
         self.click_down = down;
@@ -202,7 +203,7 @@ impl App<'_> {
         if want {
             self.park_cursor();
         } else if self.click_down {
-            self.send_click(false);
+            self.send_click(false, false);
         }
         if let Some(g) = &self.gfx {
             g.window.set_cursor_visible(!want);
@@ -297,7 +298,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
     fn user_event(&mut self, _el: &ActiveEventLoop, ev: UserEvent) {
         match ev {
             UserEvent::Key(k, down) => self.send_key(k, down),
-            UserEvent::Click(down) => self.send_click(down),
+            UserEvent::Click(down) => self.send_click(down, true),
         }
     }
 
@@ -311,7 +312,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                     for k in std::mem::take(&mut self.held) {
                         self.send_key(k, false);
                     }
-                    self.send_click(false);
+                    self.send_click(false, false);
                 }
                 self.sync_capture();
                 if let Some(k) = self.kiosk.as_mut() {
@@ -337,7 +338,7 @@ impl ApplicationHandler<UserEvent> for App<'_> {
                 state,
                 button: MouseButton::Left,
                 ..
-            } => self.send_click(state == ElementState::Pressed),
+            } => self.send_click(state == ElementState::Pressed, false),
             WindowEvent::RedrawRequested => self.redraw(),
             _ => {}
         }

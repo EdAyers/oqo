@@ -461,8 +461,8 @@ fn cmd_play(a: &mut Args) -> Result<(), String> {
     }
     let sess = ctl.session.lock().unwrap();
     rep += &format!(
-        "touch frames {}   keys {}\n",
-        sess.n_touch_frames, sess.n_keys
+        "touch frames {}   keys {}   clicks {}\n",
+        sess.n_touch_frames, sess.n_keys, sess.n_clicks
     );
     if selftest {
         rep += "\nSELFTEST: keys are synthetic events injected through the window event path and touch\nframes are synthetic (stamped at injection), so these numbers cover the software path only.\n";
@@ -520,6 +520,8 @@ fn spawn_selftest(inj: oqo_edge::window::Injector, tx: Sender<InputEvent>, secs:
         let mut on_card = false;
         let mut next_key = Instant::now();
         let mut key_up_at: Option<(Instant, Key)> = None;
+        let mut next_click = Instant::now() + Duration::from_millis(500);
+        let mut click_up_at: Option<Instant> = None;
         while Instant::now() < t_end {
             let now = Instant::now();
             if let Some(&(at, k)) = swaps.peek()
@@ -535,6 +537,18 @@ fn spawn_selftest(inj: oqo_edge::window::Injector, tx: Sender<InputEvent>, secs:
                 inj.key(k, true);
                 key_up_at = Some((now + Duration::from_millis(120), k));
                 next_key = now + Duration::from_millis(250 + (rnd() * 150.0) as u64);
+            }
+            // a trackpad click every ~700 ms, through the window event path like the real button
+            if now >= next_click {
+                inj.click(true);
+                click_up_at = Some(now + Duration::from_millis(80));
+                next_click = now + Duration::from_millis(700);
+            }
+            if let Some(at) = click_up_at
+                && now >= at
+            {
+                inj.click(false);
+                click_up_at = None;
             }
             if let Some((at, k)) = key_up_at
                 && now >= at
