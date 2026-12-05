@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 in progress. M0–M6 done (… modulation, effect slots + live click-free swaps); every module is one page of 4 params. M6 awaits Ed's try. Next: M7 picker, plus Ed's UX notes (numbered pages, palm rejection).
+> **Status:** Phase 2 in progress. M0–M6 done, plus the UX pass (numbered pages, palm rejection, detent labels) and LFO tweaks; awaiting Ed's try. Next: M7 picker (`picker` track).
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -55,7 +55,14 @@ Don't copy the OP-1's 4s. Pick numbers that fit the MacBook:
   one (e.g. chord → arp) **(decided, M0)**.
 - **Modifiers (decided, M0):** shift = settings layer only; ctrl / opt are
   note modifiers (chord 7th / sus / inversion etc.); cmd is app-level.
-  ←/→ cycle pages, shift+←/→ reach the host pages.
+  ~~←/→ cycle pages, shift+←/→ reach the host pages.~~ Superseded (UX pass,
+  Ed: "navigating to page X shouldn't require knowing I'm on page Y"):
+- **Numbered pages (decided, UX pass):** each *slot* owns a number-row key
+  that never shifts: 1 shape seq, 2 play seq, 3 instrument, 4 ENV, 5 colour,
+  6 space, 7/8/9 modulators, 0 SONG, shift+0 master glue. Empty slot = blank
+  page (the picker opens there). shift+number = that page's shift layer
+  (SETTINGS, ROUTING). ←/→ remain as secondary stepping. Hold 7/8/9 + touch a
+  strip = aim that modulator.
 - **The built-in keyboard holds at most 6 keys** and ghosts on some shapes
   (both home rows, adjacent-row blocks; see `plans/gesture-lab.md`). Design
   for ≤ 6 held keys; big chords come from chord/sequencer modules.

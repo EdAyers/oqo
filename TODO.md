@@ -21,15 +21,16 @@ their track file and the lead copies them here on merge.
 - [x] M5: modulation: 3 modulator slots, host ROUTING page (shift on modulator page), hold 1/2/3 + strip shortcut, 2D target map + list picker, `lfo` module, modulator harness + template.
 - [x] Ed tried M5: works; keep the 2D map, drop the list variant.
 - [x] One engine page of 4 params per module (enforced by validate); LFO RATE+SYNC → one RATE with tempo detents.
-- [ ] Footer hint line truncated at 1280 wide ("space cl…").
+- [x] Footer fits (test).
 - [x] M6: colour/space/glue slots, live click-free swaps (no audio-thread frees), `drive`/`delay`/`glue`, effect harness + template.
 - [x] Ed tried M6: no pops on swaps.
 - [ ] `=`/`-` swap is opaque (which slot changes is unshown): M7 picker must make the target slot obvious.
-- [ ] LFO RATE: add thirds and 3/4 detents if not too cluttered.
-- [ ] LFO: phase jumps when RATE snaps to a detent; try a quick interpolation (low priority, experiment).
+- [x] LFO RATE: 3/4 and 1/3-bar detents (capture narrowed to 8%).
+- [x] LFO: snap glides into the beat phase (60 ms) instead of jumping.
 - [ ] Reverb (space slot).
-- [ ] Detent haptic click + strip label ("1/8" not "2Hz") for LFO RATE / delay TIME.
-- [ ] M7: module picker.
+- [x] Detent strip labels + ticks + haptic click (`--haptics`) for LFO RATE / delay TIME.
+- [ ] Ed: try the UX pass (numbered pages, hold 7–9 + strip, palm, detents), see Try it in `plans/ux.md`; LFO snaps in `plans/lfo-tweaks.md`.
+- [ ] M7: module picker (`picker` track).
 
 ## Phase 1 polish (from Ed playing the gesture lab)
 
@@ -67,7 +68,7 @@ their track file and the lead copies them here on merge.
 
 ## more todos
 
-- [ ] it's very easy to catch the trackpad with my palm and change parameters 1 and 4 when pressing keys, might need a rethink about absolute positioning and gesture lab.
-- [ ] while pressure shouldn't control anything it did look cool to have the radius of the touch cursor depend on pressure.
-- [ ] please remove the border pulsing on the beat, i agree it's nice to have some visual cue of what the tempo is but I think can be added later with some experimentation.
-- [ ] currently you switch between pages with the arrow keys but need to move this to something more like each page having a number. This is important for reducing state that the user has to track (in this case, navigating to page X requires knowing I'm on page Y)
+- [x] (UX pass: `--palm auto`, see docs/palm-rejection.md; Ed to try) it's very easy to catch the trackpad with my palm and change parameters 1 and 4 when pressing keys, might need a rethink about absolute positioning and gesture lab.
+- [x] (UX pass) while pressure shouldn't control anything it did look cool to have the radius of the touch cursor depend on pressure.
+- [x] (UX pass) please remove the border pulsing on the beat, i agree it's nice to have some visual cue of what the tempo is but I think can be added later with some experimentation.
+- [x] (UX pass: 1–0 + shift+0) currently you switch between pages with the arrow keys but need to move this to something more like each page having a number. This is important for reducing state that the user has to track (in this case, navigating to page X requires knowing I'm on page Y)
