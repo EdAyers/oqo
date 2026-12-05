@@ -11,7 +11,7 @@ their track file and the lead copies them here on merge.
 - [x] Ed listened to fm: sounds great.
 - [x] M3: ENV page (host ADSR) + shift → SETTINGS (mode, glide, voices, bend); host poly/mono/legato/glide, 3ms steal fade; harness `modes` check.
 - [x] Ed tried M3: works; shift-on-ENV stays hold-to-peek.
-- [ ] MONO voice meter shows 3 bars at "1/8" (held keys or a bug?).
+- [x] MONO voice meter: leftover ringing poly voices now drawn dim + labelled.
 - [x] M4: clock + SONG page (tempo strip, tap tempo, key, scale), two sequencer slots, `chord` + `arp` modules, sequencer harness + template.
 - [x] Ed tried M4: sounds great.
 - [x] Chord: re-voices sounding notes live when params change.
@@ -27,15 +27,18 @@ their track file and the lead copies them here on merge.
 - [x] `=`/`-` removed; the M7 picker names the slot.
 - [x] LFO RATE: 3/4 and 1/3-bar detents (capture narrowed to 8%).
 - [x] LFO: snap glides into the beat phase (60 ms) instead of jumping.
-- [ ] Reverb (space slot).
+- [x] Reverb (space slot): `reverb` (Dattorro plate, freeze at max DECAY).
+- [x] Plaits instrument (`plaits`, vendored MIT Rust port, 24 models, host ENV, poly).
+- [ ] Ed: listen to `scratch/dsp/*.wav`, play `just run --module plaits --space reverb` (Try it in `plans/dsp.md`). Plaits HARM/TIMBRE/MORPH change meaning per MODEL: an exception to "a param's meaning never depends on another" (OP-1 does the same); OK?
 - [x] Detent strip labels + ticks + haptic click (`--haptics`) for LFO RATE / delay TIME.
 - [ ] Ed: try the UX pass (numbered pages, hold 7–9 + strip, palm, detents), see Try it in `plans/ux.md`; LFO snaps in `plans/lfo-tweaks.md`.
 - [x] M7: module picker (number key again → cards, audition, lift keeps, Esc restores); `=`/`-` removed; `ModuleDesc::about`.
 - [ ] Ed: try M7, see Try it in `plans/picker.md`.
-- [ ] Tab bar clips `S+0 GLUE` when a blank page title is long.
+- [x] Tab bar fits in every state (test); page-turn flash.
 
 ## Phase 1 polish (from Ed playing the gesture lab)
 
+- [ ] Ed: try `just run --kiosk` (Try it in `plans/polish.md`): cmd-tab/cmd-H/dock likely blocked; multi-finger swipes probably not.
 - [ ] Disable system gestures for oqo only (not system-wide): 3-finger swipe up (Mission Control), 4-finger pinch in/out, swipe in from the right edge (Notification Center), cmd-tab. Investigate kiosk `NSApplicationPresentationOptions`, an active event tap swallowing gesture events while focused (spike-input's `--grab`), others. Unblocks the finger-count mapping.
 - [x] Default to windowed (not fullscreen) for now so the Pi terminal stays reachable (M1).
 - [x] Esc releases the trackpad/cursor back to the system (toggle) instead of quitting; quit on cmd-q (M1).
@@ -55,14 +58,14 @@ their track file and the lead copies them here on merge.
 
 ## Tooling
 
-- [ ] `oqo --help` (unknown flags currently launch the app).
+- [x] `oqo --help`; unknown flags exit 2.
 
 - [ ] Numeric values for stepped params (`Stepped { labels, values }`) so DSP and view share one table.
 - [x] Harness for sequencer/effect/modulator kinds (M4–M6).
 - [ ] Bump wgpu (silenced `block` future-incompat note in `.cargo/config.toml`).
 
-- [ ] `just verify-live`: run `oqo --selftest`, fail if key → CoreAudio p50 > 4 ms.
-- [ ] Page-turn feedback (transient tab flash) when switching pages.
+- [x] `just verify-live` (p50 2.2 ms on this Mac).
+- [x] Page-turn feedback (tab flash).
 
 - [ ] Add `sccache` if per-worktree builds get slow.
 - [ ] Real-time safety check: `assert_no_alloc` in lab-audio; rtsan for locks/syscalls in Phase 2.

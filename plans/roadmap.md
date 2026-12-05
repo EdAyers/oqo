@@ -373,7 +373,7 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
   target-assignment UX.
 - **M6 — Effect slots** (colour, space, master glue) with click-free swaps. ✅ (built; Ed to try)
 - **M7 — Module picker.** Choosing modules with keys only. ✅ (built; Ed to try): press a page's number again → cards of compatible modules, rest to audition, lift keeps, Esc restores.
-- Later: Plaits port and other real DSP, once the workflow is right.
+- Later: Plaits port and other real DSP, once the workflow is right. Started: `plaits` (vendored Rust port) and `reverb` built while Ed was away.
 
 ### Phase 3 — Looper + motion recording
 
