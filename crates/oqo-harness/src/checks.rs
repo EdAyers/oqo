@@ -80,11 +80,22 @@ pub fn descriptor(entry: &'static ModuleEntry) -> Check {
     let mut v = (entry.view)();
     let _ = &mut v;
     let n = d.params.len();
-    let summary = format!(
-        "{n} params, {} pages, {} voices",
-        d.pages.len(),
-        kind_voices(entry)
-    );
+    let summary = match d.kind {
+        Kind::Modulator { polarity, .. } => format!(
+            "{n} params, {} pages, {} output",
+            d.pages.len(),
+            if polarity == Polarity::Unipolar {
+                "unipolar (0..1)"
+            } else {
+                "bipolar (-1..1)"
+            }
+        ),
+        _ => format!(
+            "{n} params, {} pages, {} voices",
+            d.pages.len(),
+            kind_voices(entry)
+        ),
+    };
     if n > 8 {
         return Check {
             status: Status::Warn,

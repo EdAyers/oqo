@@ -9,6 +9,7 @@
 pub mod alloc;
 pub mod checks;
 pub mod dsp;
+pub mod modulator;
 pub mod rig;
 pub mod seq;
 pub mod view;
@@ -207,6 +208,30 @@ pub fn run(entry: &'static ModuleEntry, opt: &Options) -> Report {
         rep.artifacts.extend(files);
         if let Some(dir) = &opt.out_dir
             && let Ok(Some(p)) = seq::demo_wav(entry, dir)
+        {
+            rep.artifacts.push(p);
+        }
+        return rep;
+    }
+    if matches!(desc.kind, Kind::Modulator { .. }) {
+        rep.checks
+            .push(guarded("range", || modulator::range(entry)));
+        rep.checks
+            .push(guarded("moves", || modulator::moves(entry)));
+        rep.checks
+            .push(guarded("params", || modulator::params(entry)));
+        rep.checks
+            .push(guarded("chunks", || modulator::chunks(entry)));
+        rep.checks
+            .push(guarded("determinism", || modulator::determinism(entry)));
+        rep.checks
+            .push(guarded("realtime", || modulator::realtime(entry)));
+        rep.checks.push(guarded("cpu", || modulator::cpu(entry)));
+        let (c, files) = modulator::view(entry, opt.out_dir.as_deref());
+        rep.checks.push(c);
+        rep.artifacts.extend(files);
+        if let Some(dir) = &opt.out_dir
+            && let Ok(Some(p)) = modulator::demo_wav(entry, dir)
         {
             rep.artifacts.push(p);
         }

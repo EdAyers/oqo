@@ -43,6 +43,7 @@ pub fn caption(file: &str) -> Option<&'static str> {
         .find(|s| s.0 == stem)
         .map(|s| s.1)
         .or_else(|| crate::seq::caption(stem))
+        .or_else(|| crate::modulator::caption(stem))
 }
 
 /// (name, caption, notes (scale degrees), params all set to, seconds the notes are held (None = never released)).

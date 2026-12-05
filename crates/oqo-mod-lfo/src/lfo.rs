@@ -130,7 +130,8 @@ impl Modulator for Lfo {
             }
         }
         self.cycle = idx;
-        let w = (total - idx as f64) as f32;
+        // (just below 1, not 1.0: an f32 that rounds up would wrap to 0 and read as the cycle's start)
+        let w = ((total - idx as f64) as f32).min(1.0 - f32::EPSILON / 2.0);
         let v = shape(
             params.index(p::SHAPE),
             w,
