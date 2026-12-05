@@ -92,10 +92,12 @@ cat <<MSG
 created crates/oqo-mod-$name and registered it in crates/oqo-modules
 
   just module $name            harness report: numbers, PNGs, a WAV to listen to
+  first: replace the TODO in desc.rs \`about\` with one plain line for the module picker
+         (\`just check\` fails until you do)
 MSG
 if [[ $kind == effect ]]; then
     cat <<MSG
-  just run --colour $name      play it (--space / --glue by the EffectSlot in desc.rs; = and - swap modules live)
+  just run --colour $name      play it (--space / --glue by the EffectSlot in desc.rs; press the slot's number key twice to pick it live)
   edit: crates/oqo-mod-$name/src/{desc,fx}.rs   (guide: docs/writing-modules.md, section Effects)
 MSG
 elif [[ $kind == modulator ]]; then

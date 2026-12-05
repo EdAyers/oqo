@@ -64,7 +64,10 @@ static PAGES: [PageDesc; 1] = [PageDesc { title: "SOUND", params: &[0, 1] }];
   `RATIOS[(ctx.params[p::RATIO] as usize).min(RATIOS.len() - 1)]` (see
   `crates/oqo-mod-fm`). The strip shows the label; for a number in the DSP or
   view you index your own const table.
-- `id` is forever (presets key on it); `name` ≤ 7 chars (a strip label).
+- `id` is forever (presets key on it); `name` ≤ 7 chars (a strip label); `about` is one
+  line (≤ 60 chars, no newline) in plain words that the module picker shows on your card:
+  what it sounds like or does, not how it works. A registered module with an empty or
+  `TODO` about fails `cargo test -p oqo-modules`.
 - **Defaults are plain units** (Hz, cents, index), not 0..1.
 - Curves: `Linear`; `Exp` (equal travel = equal ratio: cutoff, rate; needs
   `min > 0`); `Pow(k)` (resolution at the low end: drive, depth).
@@ -486,7 +489,7 @@ scaffold.
 just new-module fizz --kind effect      # crates/oqo-mod-fizz, registered; a lowpass in the colour slot
 just module fizz                        # harness: numbers, PNGs, demo.wav
 just run --colour fizz                  # play it (--space / --glue for those slots)
-                                        # in the app: 5 / 6 / shift+0 go to a slot's page, = and - swap its module live
+                                        # in the app: 5 / 6 / shift+0 go to a slot's page, press the key again to open the module picker
 ```
 
 **What you write:** `desc.rs` (params in one page of up to 4, `Kind::Effect{slot}`,

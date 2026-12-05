@@ -729,6 +729,45 @@ Source: `plans/ux.md`, `docs/palm-rejection.md`.
 4. **Palm rejection** is a session filter on the touch frames (`oqo::palm`, `--palm`); the
    `Touch` boundary type is unchanged (its `major` axis is what separates palms from fingers).
 
+# Amendments from M7 (the module picker)
+
+Source: `plans/picker.md`. Supersedes `=` / `-` (M6 item 7).
+
+1. **`ModuleDesc::about` (contract change, additive)**: `pub about: &'static str`, one line in
+   plain words for the picker's card ("Two detuned saws through a filter you can sweep").
+   `validate` refuses more than `MAX_ABOUT` (60) chars or a newline; a registry test refuses
+   an empty or `TODO` text for any registered module. Scaffolds from `just new-module` start
+   with a `TODO` that fails that test until filled in.
+2. **`Command::Clear` also empties a modulator slot** (was effect and sequencer): the module
+   comes back as `Reply::Retired`, its TARGET goes OFF, `retarget_mods` runs as for any other
+   swap. A `Swap` into the emptied slot works as into any empty one.
+3. **The picker** is a session state (`Session::slot_picker`), a pure function of the log:
+   - *Open*: a slot's number key again while on its (last) page, including an empty slot's
+     blank page; or a touch on an empty slot's blank page (that finger steers). Slots:
+     1/2 sequencers, 3 instrument, 5 colour, 6 space, 7/8/9 modulators, shift+0 glue; ENV,
+     SONG and SETTINGS have nothing to pick.
+   - *Cards*: `slot_entries(slot)`: the registry filtered by kind (instrument: `Voiced`;
+     effects by `EffectSlot`), EMPTY first except for the instrument. `picker::grid` lays
+     them at most 4 across; `grid_hit` is the absolute pad hit-test (no dead zones).
+   - *Audition*: a finger resting `DWELL_MS` (60) on a card loads it (`Command::Swap`, params
+     carried **from the module that was there at open**, by id, so A > B > A loses nothing;
+     putting the original back is bit-exact). The modulators' TARGETs are re-derived from the
+     originals after every load (`remap_choice(original, now)`), then sent as `SetParam` after
+     the `Swap` at the same sample, so hopping through a module without a param does not unplug
+     the LFO. Loads of a slot are never closer than `SWAP_GAP_MS` (25 > `SWAP_FADE_MS` 20):
+     the engine cuts a fade short when the next swap arrives (a click unless it finished), so
+     the session never asks. A lift inside the gap keeps what was heard.
+   - *Close*: lift keeps; Esc (does not toggle the trackpad while the picker is open) or the
+     slot's key again restores the original; another number key restores and goes there.
+     Other fingers do nothing while it is open; notes still play (that is how you audition).
+   - What does not come back on cancel: the *instance state* (a delay's buffer, an LFO's phase)
+     starts fresh, as in any swap (open question 9 stands); params and targets are exact.
+4. **Modulator slots** get their pages (`mod_on`) as soon as a module is put in them, and lose
+   them when emptied.
+5. **Footer / screen**: the stage shows the header "5 COLOUR: pick an effect", "was X, hearing Y",
+   a card per module (name, `about`, its four param names, `[was]` / `[hearing]`), the hovered
+   card boxed; empty slots' blank pages say "press 5 again, or touch the pad".
+
 # 12. Prior art and what was borrowed
 
 - **OP-1** (`docs/inspiration/op-1.md`): four encoders/four params; nameless

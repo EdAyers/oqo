@@ -5,7 +5,7 @@
 //!   flags: --module <id> (any registered module, default saw; `oqo modules` lists them)
 //!          --shape <id> --play <id> (sequencers before the instrument: keys > shape > play > instrument; e.g. --shape chord --play arp)
 //!          --mod1 <id> --mod2 <id> --mod3 <id> (modulator slots, default lfo in all three; --no-mod empties them)
-//!          --colour <id> --space <id> --glue <id> (effects: colour and space per track, glue on the master; default none = bypass; `=`/`-` swap the module of the current page live)
+//!          --colour <id> --space <id> --glue <id> (effects: colour and space per track, glue on the master; default none = bypass; press a slot's number key again (or touch an empty slot's page) to pick its module live)
 //!          --palm auto|size|edge|keys|travel|off (palm rejection on the trackpad, default auto; see docs/palm-rejection.md)
 //!          --picker map|list (the modulation target picker; the grave key toggles it live)
 //!          --secs N (quit by itself) --vol 0.5 --buffer 64 --haptics --no-touch --no-log --selftest

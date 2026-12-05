@@ -18,10 +18,13 @@
 //! taps the tempo. Esc toggles trackpad capture, cmd-q quits, Backspace resets the page.
 //! Caps Lock/F13 are never bound.
 //!
-//! Effects: `=` and `-` swap the module in the slot of the current page for the next/previous
-//! one that fits it (effects also cycle through empty = bypass), live and click-free: the
-//! session builds the new module and sends it as `Command::Swap`/`Clear`, carrying the params
-//! across by id. (Until the picker, M7.)
+//! The module picker: a slot's number key pressed again while you are on its page (5 then 5),
+//! or a touch on an empty slot's page, lays the modules that fit the slot out as cards (plus
+//! EMPTY where the slot may be empty) with the pad absolute over them. Resting a finger on a
+//! card for `DWELL_MS` swaps it in live so it is heard (`Session::swap_from`: built on the
+//! control thread, params carried by id from the module that was there when the picker
+//! opened); lifting keeps it; Esc or the slot's key again puts the original back exactly.
+//! Swaps of a slot are never closer than `SWAP_GAP_MS`, so rapid hovering is click-free.
 //!
 //! Modulation: holding 7/8/9 and touching any strip makes that param modulator 1/2/3's
 //! target (the finger only points, it sets nothing) and the page turns to that ROUTING;
