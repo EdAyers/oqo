@@ -1,6 +1,6 @@
 # oqo — design sketch and roadmap
 
-> **Status:** Phase 2 built (M0–M7: engine, contract, authoring, voices, sequencers, modulation, effects, picker; plus UX pass). M6/UX/M7 await Ed's try. Phase 3 (looper) needs design calls with Ed first (number keys now pick pages, the roadmap had them as variation slots).
+> **Status:** Phase 2 built (M0–M7 + UX pass, Plaits, reverb, click). Phase 3 v0 design agreed with Ed (`plans/looper-design.md`); building: tracks + songrec, then looper.
 >
 > Came out of a conversation while writing the 2026 update to Ed's OP-1 post
 > (copied to [`docs/inspiration/op-1.md`](../docs/inspiration/op-1.md), see
@@ -376,6 +376,13 @@ change. Each milestone ends with something Ed plays (except M0, a doc review).
 - Later: Plaits port and other real DSP, once the workflow is right. Started: `plaits` (vendored Rust port) and `reverb` built while Ed was away.
 
 ### Phase 3 — Looper + motion recording
+
+Design: `plans/looper-design.md` (v0 agreed: F1–F8 tracks + F12 master,
+number keys = pages, Space play/stop, Return record, loops of 1/2/4/8/16
+bars recording the performance, hold Backspace to erase, option = mix).
+Slices: **tracks** (8 chains, F-keys, MIX page, master, mute/solo) and
+**songrec** (cmd+R → WAV), then **looper** (record/playback).
+
 
 - Multiple tracks, bar-snapped loops, variation slots on the number keys.
 - Motion lanes per param.

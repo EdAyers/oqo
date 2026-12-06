@@ -34,6 +34,8 @@ their track file and the lead copies them here on merge.
 - [x] Detent strip labels + ticks + haptic click (`--haptics`) for LFO RATE / delay TIME.
 - [ ] Ed: try the UX pass (numbered pages, hold 7–9 + strip, palm, detents), see Try it in `plans/ux.md`; LFO snaps in `plans/lfo-tweaks.md`.
 - [x] M7: module picker (number key again → cards, audition, lift keeps, Esc restores); `=`/`-` removed; `ModuleDesc::about`.
+- [ ] Chord language: multiple held keys = augmentations/inversions (one chord at a time); replaces the dropped ctrl/opt modifiers. Separate track after looper v0.
+- [ ] Looper later: arming (first key / input threshold), count-in, takes, patterns/alts/fills (write stories first), drums design, audio tracks, configurable roles.
 - [ ] Ed: try M7, see Try it in `plans/picker.md`.
 - [x] Tab bar fits in every state (test); page-turn flash.
 

@@ -1,6 +1,6 @@
 # Phase 3 (looper + motion recording): design
 
-> **Status:** first design picked (v0), ready to build on Ed's go. Everything
+> **Status:** v0 design agreed; building (tracks + songrec, then looper). Everything
 > here is a first guess to play with and rejig; nothing is meant to lock in.
 > Ed's raw answers are in git history (commit "docs(looper): Ed's answers
 > (round 3, raw)").
@@ -26,24 +26,26 @@
 ## v0 design
 
 ### Tracks
+
 8 tracks + a master, each selected by an F-key. A track is a full chain
 (2 sequencers, instrument, colour, space, 3 modulators) plus a MIX page.
 
-| key | track  | kind (v0)          | later |
-| --- | ------ | ------------------ | ----- |
+| key | track  | kind (v0)               | later                                                  |
+| --- | ------ | ----------------------- | ------------------------------------------------------ |
 | F1  | DRUMS  | notes (a synth for now) | kits, chops, loop chopper engines; several mixer lanes |
-| F2  | PERC   | notes              | maybe a second drum track instead |
-| F3  | BASS   | notes              | |
-| F4  | CHORDS | notes, chord seq   | |
-| F5  | LEAD   | notes              | |
-| F6  | ARP    | notes, arp seq     | |
-| F7  | TAPE 1 | notes for now      | audio |
-| F8  | TAPE 2 | notes for now      | audio |
-| F12 | MASTER | glue, SONG, mixer  | song recording screen |
+| F2  | PERC   | notes                   | maybe a second drum track instead                      |
+| F3  | BASS   | notes                   |                                                        |
+| F4  | CHORDS | notes, chord seq        |                                                        |
+| F5  | LEAD   | notes                   |                                                        |
+| F6  | ARP    | notes, arp seq          |                                                        |
+| F7  | TAPE 1 | notes for now           | audio                                                  |
+| F8  | TAPE 2 | notes for now           | audio                                                  |
+| F12 | MASTER | glue, SONG, mixer       | song recording screen                                  |
 
 F9–F11 are left free.
 
 ### Navigation
+
 - **F-key = go to that track.** Its pages stay on the number keys as now:
   1 shape, 2 play, 3 instrument, 4 ENV, 5 colour, 6 space, 7–9 modulators,
   **0 MIX** (new). Pressing the number again opens the picker, shift+number
@@ -56,23 +58,24 @@ F9–F11 are left free.
   - option = mix. Holding option shows the 8 tracks' mute/solo state;
     option+F = mute, option+shift+F = solo.
   - cmd = patterns/slots (reserved for later), plus app keys (cmd-Q, cmd-R).
-  - ctrl = note colour (the chord's 7th). See question 1.
+  - ctrl = unassigned (chord modifiers dropped, see Answered 1).
 
 ### Mixer
+
 Both of Ed's options, because they're the same host params seen two ways
 (like the modulation target's shortcut + picker): a per-track **0 MIX** page
 (LEVEL, PAN, LOW, HIGH; sends later) and the F12 LEVELS pages (4 tracks
 per page = 4 strips).
 
 ### Transport and recording
+
 - **Space** = play/stop. The trackpad click is the module action; Space stops
   being its alias.
 - **Return** (tap) = record on/off on the current track. Recording starts at
   once, aligned to the bar it began in, so the first note is never lost.
   If stopped, Return also starts the transport.
-- **Loop length:** the first recording on the song sets it in whole bars. Each
-  other track's first recording sets its own length, snapped to a power of two
-  times or a fraction of that (polymeter for free).
+- **Loop length:** each track's first recording sets its length: the nearest
+  of 1, 2, 4, 8, 16 bars (no fractions).
 - **Overdub** on later passes. Played timing is kept raw; only loop edges snap.
 - **What's recorded:** the performance (keys before the sequencers, strip
   motion, clicks), timed in beats so tempo changes keep it in time. Playback
@@ -91,6 +94,7 @@ per page = 4 strips).
   track on the master page. A first stab to iterate on.
 
 ### Keeping options open
+
 - **Track roles are a table** (name, kind, default chain, picker filter, lane
   count), so adding a second drum track or making F1–F8 configurable later is
   a data change.
@@ -115,15 +119,19 @@ per page = 4 strips).
 - **Configurable F1–F8 roles.**
 - Sends / send effects, EQ detail.
 
-## Questions (each has a default; v0 builds the default)
+## Answered (round 4)
 
-1. **ctrl/opt on note keys:** the chord uses ctrl = 7th, opt = sus4. With
-   "option = mix", sus4 moves to ctrl+shift (one modifier, one meaning).
-   Default: move it.
-2. **Return while stopped** starts the transport and records with no
-   count-in. Default: yes (a count-in can be a SETTINGS option later).
-3. **First loop length:** any whole number of bars, or forced to 1/2/4/8?
-   Default: any whole number (then the others are powers of two of it).
+1. **Chord modifiers:** drop ctrl/opt on note keys for now (the chord's TYPE
+   strip already covers 7ths and sus). Ed wants a separate track later for a
+   chord *language* of multiple key presses (only one chord plays at a time,
+   so held keys can mean augmentations, inversions...). So ctrl has no v0 job.
+2. **Return while stopped** starts the transport and records, no count-in.
+   Arming (wait for the first key, or input above a threshold) and count-in
+   come later.
+3. **Loop lengths are 1, 2, 4, 8 or 16 bars**, the nearest to what you
+   recorded, for every track (no fractions of a bar: play it twice in the
+   bar instead). Ed's usual: drums 1 bar (plus variations/fills), bass and
+   melody 2 or 4. All lengths divide 16, so everything realigns.
 
 ## Reference: how OP-1 and OP-Z do it (Ed, from memory)
 
