@@ -1,206 +1,129 @@
 # Phase 3 (looper + motion recording): design
 
-> **Status:** in discussion with Ed. Nothing built. Decided items are marked;
-> everything else is a proposal.
+> **Status:** first design picked (v0), ready to build on Ed's go. Everything
+> here is a first guess to play with and rejig; nothing is meant to lock in.
+> Ed's raw answers are in git history (commit "docs(looper): Ed's answers
+> (round 3, raw)").
 
-## Decided (Ed)
+## Principles (Ed)
 
-- **8 tracks.**
-- **Notes-like (MIDI-ish) tracks first; audio tracks too, later.** Both must
-  fit the design from day one.
-- **Deliberately limited, OP-1/OP-Z spirit:** a simple mental model beats
-  configurability. No Ableton/Bitwig-style setup.
-- **Two kinds of track with fixed roles** (notes tracks OP-Z style, tape
-  tracks OP-1 style): the right kind of split. Exact roles still open.
-- **One drum track**, not one per drum part. Samplers (vocal chops) and a
-  Dr. Rex loop chopper are probably drum-track engines rather than tracks.
-  **Drums are deliberately undesigned:** Ed wants lots of alts, fills and
-  variations derived quickly from one 4-bar pattern, which will shape what a
-  drum track records. Don't lock that in before designing it with Ed. Known
-  need: muting groups _within_ the drum track (kick / snare / hats...) in
-  the mix. -> on reflection makes me wonder if we should reopen this decision and have a few drum tracks each with the different group, that avoids needing the concept of a group, just tracks. biasing towards very few concepts is good. But also we have a lot more keys than an op-z per track, so we can fit an entire kit on one track. It's a tricky one. The other idea is just to split the concept of a track from the number of mixer lanes the track produces -- that sounds very promising.
-- **Sequencing of pitched material is deterministic.** Randomness is a
-  choice you make (pick a random arp pattern), and then it repeats exactly.
-  The exception is explicitly random tools (a tombola).
-- **F1–F8 select tracks** (F1 drums ... F8 tape), **number keys stay the
-  module pages of the current track.** F9 = mixer, with subpages of 4 tracks
-  for level, EQ etc. (designed later; 8 trackpad lanes is too fiddly). F-keys work
-  without fn because Ed's Mac sends F1–F12 as standard function keys (media
-  needs fn), so no capture spike is needed. Without that setting oqo would
-  only get media keys; oqo should say so on screen rather than fail silently.
-  -> exactly what each track's role is should be hard-coded to start with, but done in such a way where it's easy to change later (eg add more drum tracks).
-  -> possibly we can configure each of the F1-F8 tracks later but not for the first version.
-- **Unify OP-1 and OP-Z:** both direct audio and sequencing, in one model.
-- **Keep options open; find the design by playing.** Paper design only goes
-  so far: build thin, playable slices and let feel decide. -> try not to design in such a way that we are locked in to that decision
+- **Deliberately limited, OP-1/OP-Z spirit.** Few concepts, simple mental
+  model, no Ableton/Bitwig-style setup. Unify OP-1 (audio, tape) and OP-Z
+  (sequencing, fixed roles).
+- **Performance actions are fast and predictable:** one key or one key-chord,
+  minimal state to keep in your head, no arrow-key menu scrolling.
+- **Key-chords follow a grammar:** each modifier means one kind of thing
+  everywhere (as OP-Z's held mode keys do), holding a modifier shows a guide
+  on screen, and things are always referenced the same way (tracks are always
+  F-keys, never number keys).
+- **Find the design by playing.** Build thin slices; don't design ourselves
+  into a corner. Concretely: track roles, key bindings and lane counts are
+  tables, not code paths (see "Keeping options open").
+- **Pitched sequencing is deterministic.** Randomness is a choice you make
+  once (pick a random arp pattern), then it repeats exactly. Explicitly random
+  tools (a tombola) are the exception.
 
-## The core question: where do we sit between OP-1 and OP-Z?
+## v0 design
 
-(Ed's analysis, condensed. His full OP-1/OP-Z notes are under Reference.)
+### Tracks
+8 tracks + a master, each selected by an F-key. A track is a full chain
+(2 sequencers, instrument, colour, space, 3 modulators) plus a MIX page.
 
-- **Recording notes couples a track to its instrument** (OP-Z). Fixed track
-  roles (1 = kick, 6 = bass...) make that a strength: you never wonder where
-  the lead is, and each track gets curated engines. The cost is one bassline,
-  and that's usually fine.
-- **Recording audio decouples tracks from instruments** (OP-1 tape). Four
-  unlabelled tracks: record anything anywhere, overdub. The cost is that
-  grooves, variation, fills and modulation have to be played in, not changed
-  later.
-- Each works because of _its_ limits, and their limits don't mix. We need our
-  own point.
+| key | track  | kind (v0)          | later |
+| --- | ------ | ------------------ | ----- |
+| F1  | DRUMS  | notes (a synth for now) | kits, chops, loop chopper engines; several mixer lanes |
+| F2  | PERC   | notes              | maybe a second drum track instead |
+| F3  | BASS   | notes              | |
+| F4  | CHORDS | notes, chord seq   | |
+| F5  | LEAD   | notes              | |
+| F6  | ARP    | notes, arp seq     | |
+| F7  | TAPE 1 | notes for now      | audio |
+| F8  | TAPE 2 | notes for now      | audio |
+| F12 | MASTER | glue, SONG, mixer  | song recording screen |
 
-### Unifying idea (lead, for discussion)
+F9–F11 are left free.
 
-Every track records _you_; audio is a frozen render of it. Notes tracks
-record keys, strip motion and clicks and play them back through their chain
-(editable). Tape tracks record audio (master, a track, later mic) and commit
-you. Bouncing a notes track to tape is rendering it, and since replay is
-exact a tape clip can keep the performance it came from ("unbounce").
-For drums: if a hit carries its group (kick/snare/hats...), group mutes and
-later variation logic (fills, density, shifts applied at playback) stay
-possible without designing them now.
-
-### First slice to build (once Ed has answered)
-
-Looper v0: F1–F8 tracks (full chains, pages on 1–0), Space play/stop,
-Return record, first recording sets the loop length (bars), overdub, hold
-Backspace to clear, playhead in the header, records the performance. No
-tape, no drums yet (F1 is a synth track for now).
-
-### Lead's proposal (for discussion)
-
-**Two kinds of track, with fixed roles:**
-
-| keys | role        | kind          | picker offers                                        |
-| ---- | ----------- | ------------- | ---------------------------------------------------- |
-| 1    | DRUMS       | notes         | kits (a kit across the letter keys, OP-1 drum style) |
-| 2    | PERC        | notes         | kits / one-shots                                     |
-| 3    | BASS        | notes         | mono-leaning synths                                  |
-| 4    | CHORDS      | notes         | poly synths, chord seq default                       |
-| 5    | LEAD        | notes         | synths                                               |
-| 6    | ARP/TEXTURE | notes         | synths, arp seq default                              |
-| 7, 8 | TAPE        | audio (later) | input: master, a track, or (later) mic               |
-
-- Notes tracks are OP-Z: the role says what it is, the picker is curated by
-  role, the screen can label it. Tape tracks are OP-1: unlabelled,
-  record-anything, the escape valve, and where resampling/bouncing lives.
-  Until audio exists, 7 and 8 are free notes tracks.
-- A **notes track records the performance, not the output**: keys before the
-  sequencers, strip motion, clicks. On playback that goes through the track's
-  sequencers and instrument again, so changing the chord TYPE or swapping the
-  synth re-voices what you recorded. That is the editable OP-Z half, almost
-  free with our record/replay.
-- Open sub-question: should the generative parts (arp RANDOM, later Grids)
-  re-roll each loop pass (alive) or repeat exactly (seeded per recording)?
-  Lean: repeat, with a per-track "re-roll" action.
-
-## Open questions
-
-### Track selection (number keys are pages now)
-
-Options: **cmd+1..8** (lean); a held "track" key + 1..8 (OP-Z held modes:
-the held key _is_ the state, so nothing is hidden); option+1..8. While held,
-the screen shows the 8 tracks (overview/mixer).
-
--> I think figuring out exactly how navigation works is going to require some iteration. But my first suggestion is:
-
-We have two sets of numbers: F1-F12 and the numbers 1234567890.
-I think the right move is to dedicate one of these ranges to selecting tracks, and the F-keys seem right because they are at the top. The numbers sit below and navigate to pages within the track. I can be convinced otherwise though.
-
-- visit the track -- go to its parameter pages
-- mute the track
-- solo the track
-
-There's another dimension that we need to worry about soon too which is storing loop/pattern slots.
-How this works is also going to be interconnected to how to do alts and pattern chaining.
-
-Ok I got a bit stuck trying to think through exactly what the right navigation system should be, I have some desiderata in my head, but I'm realising that
-the best way is to try out different designs and feel whichever is best to perform with.
-
-- things done during a live performance need to be fast (ideally a single button press or key-chord) and predictable (minimal state to keep in head).
-  ie no scrolling through menus with arrow keys.
-- making heavy use of key chords (eg cmd+shift+3) is good because it's fast, but there needs to be visual guides when holding the modifier keys, and the modifier keys need to follow some rules (eg like in op-z where the modifier keys are things like 'pattern', 'mix'. We need to come up with a similar mapping for the mac's keys so that eg cmd is always about selecting a pattern). And consistency about how things are referenced, eg tracks are always referenced with the F keys never
-  the number keys.
-- but at the end of the day, there will be a navigation design that just 'feels right' and that's going to be hard to predict in advance, so it's better just to throw something down first and be ready to rejig it later.
+### Navigation
+- **F-key = go to that track.** Its pages stay on the number keys as now:
+  1 shape, 2 play, 3 instrument, 4 ENV, 5 colour, 6 space, 7–9 modulators,
+  **0 MIX** (new). Pressing the number again opens the picker, shift+number
+  the shift layer: both unchanged.
+- **F12 MASTER pages:** 1 SONG (tempo, key, scale), 2 GLUE, 3 LEVELS F1–F4,
+  4 LEVELS F5–F8. So SONG moves off 0 and glue off shift+0.
+- Each track remembers which page you were on.
+- **Modifier grammar v0:**
+  - shift = the other layer of the same thing (SETTINGS, ROUTING): as now.
+  - option = mix. Holding option shows the 8 tracks' mute/solo state;
+    option+F = mute, option+shift+F = solo.
+  - cmd = patterns/slots (reserved for later), plus app keys (cmd-Q, cmd-R).
+  - ctrl = note colour (the chord's 7th). See question 1.
 
 ### Mixer
+Both of Ed's options, because they're the same host params seen two ways
+(like the modulation target's shortcut + picker): a per-track **0 MIX** page
+(LEVEL, PAN, LOW, HIGH; sends later) and the F12 LEVELS pages (4 tracks
+per page = 4 strips).
 
-8 levels: an 8-lane trackpad page (lanes ~15 mm, fingers 7–9 mm) on a held
-key or on 0 SONG? Mute/solo?
+### Transport and recording
+- **Space** = play/stop. The trackpad click is the module action; Space stops
+  being its alias.
+- **Return** (tap) = record on/off on the current track. Recording starts at
+  once, aligned to the bar it began in, so the first note is never lost.
+  If stopped, Return also starts the transport.
+- **Loop length:** the first recording on the song sets it in whole bars. Each
+  other track's first recording sets its own length, snapped to a power of two
+  times or a fraction of that (polymeter for free).
+- **Overdub** on later passes. Played timing is kept raw; only loop edges snap.
+- **What's recorded:** the performance (keys before the sequencers, strip
+  motion, clicks), timed in beats so tempo changes keep it in time. Playback
+  runs it through the track's chain, so swapping a synth or changing chord
+  TYPE re-voices it. Strips record in touch mode (only while touched).
+- **Erase:** hold Backspace and whatever the playhead passes is erased (notes
+  and motion); hold it for a full loop and the track is clear. With note keys
+  held too, only those notes are erased. shift+Backspace clears the track at
+  once.
+- **Rescue:** a key puts the last N bars of what you played (from the
+  always-on input log) into the current track. That's the undo.
+- **Song recording:** cmd+R toggles a stereo WAV of the master to
+  `~/oqo-songs/<date>.wav`. A red header indicator shows while it's on; the
+  F12 master page shows it too (OP-1 has a dedicated recording screen).
+- **Screen:** the loop position in the header everywhere, and a loop per
+  track on the master page. A first stab to iterate on.
 
-->
+### Keeping options open
+- **Track roles are a table** (name, kind, default chain, picker filter, lane
+  count), so adding a second drum track or making F1–F8 configurable later is
+  a data change.
+- **A track produces lanes; the mixer mixes lanes** (Ed's idea). v0 tracks
+  have one lane each; a drum track can later produce kick/snare/hats lanes
+  for group mutes without a "group" concept.
+- **A track holds a list of clips with one playing** (v0: always one). That
+  leaves room for patterns, alts, fills and takes.
+- **Recordings are performance events in beats**, the same events as the
+  input log, so takes, rescue, bounce-to-audio and "unbounce" are all
+  operations on the same data.
 
-- have a special mixer 'track' under F12? with different pages for levels, eq sendfx etc?
-- each track just has a page at the end called 'mix' with master level, eq, sendfx?
-- both of the above?
+## Later (shelved, with Ed's ideas)
 
-### Transport and record
+- **Drums:** alts, fills and variations derived from one 4-bar pattern. Many
+  drum tracks vs one track with lanes (lean: lanes). Design with Ed.
+- **Takes instead of overdub:** keep every attempt, pick the best later. The
+  ghost recorder already keeps every pass, so this is "only" UX.
+- **Patterns, alts, chaining:** start by writing down the stories we want
+  (e.g. "drop to just drums for 4 bars", "fill into the chorus").
+- **Audio / tape tracks**, bouncing, "unbounce".
+- **Configurable F1–F8 roles.**
+- Sends / send effects, EQ detail.
 
-Space = play/stop, Return = record on the current track (the click is now
-the action; Space is only its alias). First recording sets the loop length,
-snapped to bars. Start recording immediately, quantised to the bar it began
-in, so the first note is never lost.
+## Questions (each has a default; v0 builds the default)
 
--> sounds good! please have tapping record will enter record mode (ie not only record while holding Return key)
-
-### Loop lengths
-
-Each track's length is set by its own first recording, snapped to a power of
-two times or a fraction of track 1 (polymeter for free).
-
--> yes :)
-
-### Timing
-
-Keep played timing raw (feel); only loop edges snap to bars. Optional
-quantise later.
-
--> sounds good
-
-### Overdub, replace, edit without a piano roll
-
-- Notes overdub by default.
-- **Erase by playing:** hold an erase key and the notes you hold are removed
-  as the playhead passes (Circuit/Elektron style). Keyboard-native, no
-  pointer needed.
-- Motion records in touch mode: only while a finger is on the strip.
-- Clear track: hold Backspace for 1 s.
-
-->
-
-overdub by default
-holding backspace erases. to clear the track hold backspace for the loop duration (no 1s timer). Or shift backspace?
-
-Another idea here is instead of overdubbing, it records a different take of the same pattern.
-Often it will take a few attempts to get the right recording of the pattern, and it's nice to keep all of them and then pick the best one later.
-Although I think getting the ux right here feels difficult so maybe shelf this idea for now. Linked to variations idea below
-
-### Variations / patterns
-
-OP-Z patterns vs OP-1 one tape. Defer until looping feels right.
-
---> yeah I think defer this. when we tackle this its worth writing down a list of stories that we want to enable with variants/fills etc.
-
-### Ghost recorder (replaces undo)
-
-The input log _is_ the ghost recorder (replay is bit-exact). Add a rescue key:
-"put the last N bars into the current track".
-
--> sounds good
-
-### Song recording
-
-A key starts/stops a stereo WAV of the master (the song is a performance).
-cmd+R, saved to `~/oqo-songs/<date>.wav`.
-
--> sounds good. In op-1 there is a special top-level screen where recording is enabled.
-
-### Screen
-
-A loop view per track (playhead going round) on SONG, plus a small loop
-position in the header everywhere. Ed judges the look.
-
--> yeah I think this is something that will need iteration so let's get something down first and take it from there <3
+1. **ctrl/opt on note keys:** the chord uses ctrl = 7th, opt = sus4. With
+   "option = mix", sus4 moves to ctrl+shift (one modifier, one meaning).
+   Default: move it.
+2. **Return while stopped** starts the transport and records with no
+   count-in. Default: yes (a count-in can be a SETTINGS option later).
+3. **First loop length:** any whole number of bars, or forced to 1/2/4/8?
+   Default: any whole number (then the others are powers of two of it).
 
 ## Reference: how OP-1 and OP-Z do it (Ed, from memory)
 
